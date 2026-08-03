@@ -56,6 +56,7 @@ public class ScanQueryService {
 		return switch (scan.status()) {
 			case QUEUED -> "Waiting for an available worker.";
 			case VALIDATING -> "Validating and fetching the seed URL.";
+			case CONSOLIDATING -> "Parsing static HTML and evaluating rules.";
 			case COMPLETED -> "The scan completed successfully.";
 			case CANCELLED -> "The scan was cancelled.";
 			default -> null;

@@ -33,8 +33,8 @@ The default LocalFileArtifactStore:
 - registers transaction rollback cleanup for newly created files;
 - creates HMAC-SHA256 read URLs using `siteprobe.evidence.signed-url-secret`.
 
-The artifact download endpoint that consumes the signed URL will be added with the
-scan API. Deployments must replace the development signing secret through
+The artifact download endpoint that consumes the signed URL remains part of the
+future report/artifact API. Deployments must replace the development signing secret through
 `SITEPROBE_ARTIFACT_SIGNING_SECRET`. Object-storage implementations can replace the
 local component without changing the persistence service.
 
@@ -54,3 +54,10 @@ Before writing, the service verifies that:
 
 Invalid evidence is rejected before persistence. Database or artifact failures roll
 back the complete fetch chain.
+
+## Static-analysis hand-off
+
+After the final HTTP/TLS chain is persisted, the same durable task enters
+`CONSOLIDATING`, parses the captured final HTML and writes page, DOM and finding
+rows in the same transaction that completes the task. A failure cannot leave the
+scan marked completed with missing static findings.

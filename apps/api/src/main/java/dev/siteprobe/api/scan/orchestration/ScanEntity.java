@@ -136,6 +136,15 @@ public class ScanEntity {
 		errorMessage = null;
 	}
 
+	void markConsolidating() {
+		if (cancelRequestedAt != null || status == ScanStatus.CANCELLED) {
+			throw new ScanCancelledException(id);
+		}
+		if (status == ScanStatus.VALIDATING) {
+			status = ScanStatus.CONSOLIDATING;
+		}
+	}
+
 	void markFailed(String code, String message, Instant now) {
 		if (status == ScanStatus.CANCELLED) {
 			return;

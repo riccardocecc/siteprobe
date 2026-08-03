@@ -1,0 +1,120 @@
+package dev.siteprobe.api.staticanalysis;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.util.Locale;
+import java.util.UUID;
+
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.springframework.stereotype.Component;
+
+import dev.siteprobe.api.observations.dom.DomNodeEvidence;
+import dev.siteprobe.api.observations.dom.StaticDomObservation;
+import dev.siteprobe.api.observations.http.HttpExchangeObservation;
+
+@Component
+public class StaticHtmlParser {
+
+	private static final int SELECTOR_LIMIT = 240;
+	private static final int EXCERPT_LIMIT = 500;
+
+	public StaticDomObservation parse(HttpExchangeObservation http) {
+		Document document;
+		try {
+			document = Jsoup.parse(
+					new ByteArrayInputStream(http.body()),
+					null,
+					http.url().toString());
+		}
+		catch (IOException exception) {
+			throw new IllegalArgumentException("The captured HTML could not be parsed.", exception);
+		}
+
+		Element html = document.selectFirst("html");
+		Element title = document.selectFirst("head > title");
+		Element body = document.body();
+		String language = html == null ? null : normalized(html.attr("lang"));
+		String canonical = document.select("link[rel~=canonical]").stream()
+			.findFirst()
+			.map(element -> normalized(element.attr("href")))
+			.orElse(null);
+
+		return new StaticDomObservation(
+				UUID.randomUUID(),
+				http.scanId(),
+				http.observationId(),
+				http.url(),
+				http.observedAt(),
+				http.bodySha256(),
+				normalized(document.title()),
+				language,
+				document.getAllElements().size(),
+				document.select("h1,h2,h3,h4,h5,h6").size(),
+				document.select("h1").size(),
+				document.select("a[href]").size(),
+				document.select("img").size(),
+				document.select("form").size(),
+				document.select("script").size(),
+				document.select("meta[name=description]").stream()
+					.findFirst()
+					.map(element -> normalized(element.attr("content")))
+					.orElse(null),
+				canonical,
+				evidence(html, "html"),
+				evidence(title, "head > title"),
+				evidence(body, "body"));
+	}
+
+	private static DomNodeEvidence evidence(Element element, String fallbackSelector) {
+		if (element == null) {
+			return new DomNodeEvidence(fallbackSelector, "Node not present");
+		}
+		String selector = truncate(element.cssSelector(), SELECTOR_LIMIT);
+		Element safe = element.clone();
+		safe.getAllElements().forEach(StaticHtmlParser::redact);
+		return new DomNodeEvidence(selector, truncate(safe.outerHtml(), EXCERPT_LIMIT));
+	}
+
+	private static void redact(Element element) {
+		element.textNodes().forEach(node -> node.text("[redacted]"));
+		element.attributes().asList().stream()
+			.map(attribute -> attribute.getKey())
+			.filter(key -> key.equalsIgnoreCase("value")
+					|| key.equalsIgnoreCase("srcdoc")
+					|| key.toLowerCase(Locale.ROOT).startsWith("on"))
+			.toList()
+			.forEach(element::removeAttr);
+		for (String attribute : new String[] {"href", "src", "action"}) {
+			if (element.hasAttr(attribute)) {
+				element.attr(attribute, redactUrl(element.attr(attribute)));
+			}
+		}
+	}
+
+	private static String redactUrl(String value) {
+		try {
+			URI uri = URI.create(value);
+			if (uri.getRawQuery() == null && uri.getRawFragment() == null) {
+				return value;
+			}
+			return new URI(uri.getScheme(), uri.getRawAuthority(), uri.getRawPath(), null, null).toString();
+		}
+		catch (Exception ignored) {
+			return "[redacted-url]";
+		}
+	}
+
+	private static String normalized(String value) {
+		if (value == null || value.isBlank()) {
+			return null;
+		}
+		return value.strip();
+	}
+
+	private static String truncate(String value, int length) {
+		return value.length() <= length ? value : value.substring(0, length);
+	}
+}

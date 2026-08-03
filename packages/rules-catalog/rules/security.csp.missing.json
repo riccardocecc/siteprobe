@@ -1,0 +1,16 @@
+{
+  "ruleId": "security.csp.missing",
+  "version": "1.0.0",
+  "category": "SECURITY",
+  "classification": "WARNING",
+  "defaultSeverity": "MEDIUM",
+  "defaultImpact": "HIGH",
+  "defaultEffort": "MEDIUM",
+  "scope": "PAGE",
+  "requiredFacts": ["http.headers.content-security-policy"],
+  "optionalFacts": [],
+  "dependencies": [],
+  "scoreFamily": "security",
+  "references": ["https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP"],
+  "fixTemplates": []
+}

@@ -1,6 +1,9 @@
 package dev.siteprobe.api.scan.orchestration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
@@ -19,11 +22,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
 
 import dev.siteprobe.api.TestcontainersConfiguration;
 import dev.siteprobe.api.httpfetch.HttpTransport;
@@ -39,6 +44,7 @@ import dev.siteprobe.api.targetsecurity.DnsResolver;
 import dev.siteprobe.api.targetsecurity.ValidatedTarget;
 
 @Import({TestcontainersConfiguration.class, ScanOrchestrationIntegrationTests.WorkerTestConfiguration.class})
+@AutoConfigureMockMvc
 @SpringBootTest(properties = {
 		"siteprobe.worker.poll-interval=1h",
 		"siteprobe.worker.initial-delay=1h",
@@ -67,6 +73,9 @@ class ScanOrchestrationIntegrationTests {
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
 
+	@Autowired
+	private MockMvc mockMvc;
+
 	@BeforeEach
 	void cleanDatabase() {
 		jdbcTemplate.execute("TRUNCATE TABLE http_observation, artifact, scan CASCADE");
@@ -74,7 +83,7 @@ class ScanOrchestrationIntegrationTests {
 	}
 
 	@Test
-	void executesSeedFetchAndPersistsEvidenceEndToEnd() {
+	void executesSeedFetchAndPersistsEvidenceEndToEnd() throws Exception {
 		AcceptedScan accepted = submissionService.submit("https://example.com/path", config());
 
 		assertThat(accepted.status()).isEqualTo(ScanStatus.QUEUED);
@@ -89,7 +98,18 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(value("SELECT normalized_url FROM scan WHERE id = ?", accepted))
 			.isEqualTo("https://example.com/path");
 		assertThat(count("http_observation")).isEqualTo(1);
+		assertThat(count("page")).isEqualTo(1);
+		assertThat(count("dom_observation")).isEqualTo(1);
+		assertThat(count("finding")).isEqualTo(6);
+		assertThat(count("finding_evidence")).isEqualTo(6);
 		assertThat(transport.calls()).isEqualTo(1);
+
+		mockMvc.perform(get("/api/v1/scans/{scanId}/findings", accepted.scanId().value())
+				.param("category", "ACCESSIBILITY"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.scanId").value(accepted.scanId().toString()))
+			.andExpect(jsonPath("$.total").value(3))
+			.andExpect(jsonPath("$.items[0].evidence[0].type").value("DOM_NODE"));
 	}
 
 	@Test

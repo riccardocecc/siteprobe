@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import dev.siteprobe.api.configuration.WorkerProperties;
 import dev.siteprobe.api.evidence.persistence.FetchEvidencePersistenceService;
 import dev.siteprobe.api.httpfetch.SecureFetchResult;
+import dev.siteprobe.api.staticanalysis.StaticAnalysisService;
 
 @Service
 public class ScanTaskExecutionService {
@@ -19,6 +20,7 @@ public class ScanTaskExecutionService {
 	private final ScanJpaRepository scanRepository;
 	private final ScanTaskJpaRepository taskRepository;
 	private final FetchEvidencePersistenceService evidencePersistenceService;
+	private final StaticAnalysisService staticAnalysisService;
 	private final WorkerProperties properties;
 	private final Clock clock;
 
@@ -27,21 +29,34 @@ public class ScanTaskExecutionService {
 			ScanJpaRepository scanRepository,
 			ScanTaskJpaRepository taskRepository,
 			FetchEvidencePersistenceService evidencePersistenceService,
+			StaticAnalysisService staticAnalysisService,
 			WorkerProperties properties) {
-		this(scanRepository, taskRepository, evidencePersistenceService, properties, Clock.systemUTC());
+		this(scanRepository, taskRepository, evidencePersistenceService, staticAnalysisService,
+				properties, Clock.systemUTC());
 	}
 
 	ScanTaskExecutionService(
 			ScanJpaRepository scanRepository,
 			ScanTaskJpaRepository taskRepository,
 			FetchEvidencePersistenceService evidencePersistenceService,
+			StaticAnalysisService staticAnalysisService,
 			WorkerProperties properties,
 			Clock clock) {
 		this.scanRepository = scanRepository;
 		this.taskRepository = taskRepository;
 		this.evidencePersistenceService = evidencePersistenceService;
+		this.staticAnalysisService = staticAnalysisService;
 		this.properties = properties;
 		this.clock = clock;
+	}
+
+	@Transactional
+	public void beginConsolidation(UUID taskId) {
+		ScanTaskEntity task = task(taskId);
+		if (task.status() != ScanTaskStatus.RUNNING) {
+			throw new IllegalStateException("Task " + taskId + " is not RUNNING.");
+		}
+		scan(task).markConsolidating();
 	}
 
 	@Transactional
@@ -77,6 +92,7 @@ public class ScanTaskExecutionService {
 			throw new IllegalStateException("Task " + taskId + " is not RUNNING.");
 		}
 		evidencePersistenceService.persist(result);
+		staticAnalysisService.analyzeAndPersist(result);
 		scan.markCompleted(
 				result.finalTarget().normalizedUri().toString(),
 				ScanSubmissionService.sha256(result.finalTarget().asciiHost()),

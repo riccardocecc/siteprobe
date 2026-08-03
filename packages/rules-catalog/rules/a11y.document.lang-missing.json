@@ -1,0 +1,16 @@
+{
+  "ruleId": "a11y.document.lang-missing",
+  "version": "1.0.0",
+  "category": "ACCESSIBILITY",
+  "classification": "ERROR",
+  "defaultSeverity": "MEDIUM",
+  "defaultImpact": "HIGH",
+  "defaultEffort": "LOW",
+  "scope": "PAGE",
+  "requiredFacts": ["dom.document.language"],
+  "optionalFacts": [],
+  "dependencies": [],
+  "scoreFamily": "accessibility",
+  "references": ["https://www.w3.org/WAI/WCAG22/Understanding/language-of-page.html"],
+  "fixTemplates": []
+}

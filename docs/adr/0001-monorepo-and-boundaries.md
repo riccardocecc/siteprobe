@@ -20,9 +20,11 @@ The API and crawl worker may initially share a Java deployment. They communicate
 through the same application ports and versioned worker envelopes that a separate
 deployment would use. The browser worker is always a separate process/container.
 
-PostgreSQL is the source of truth. Redis Streams transports at-least-once task and
-result events. Large immutable artifacts are accessed through a provider-neutral
-storage port.
+PostgreSQL is the source of truth and the current durable task queue: workers claim
+rows with leases, retry metadata and idempotency keys. Redis remains available for
+future cross-process events and progress fan-out, but it is not required by the
+current Java seed-fetch path. Large immutable artifacts are accessed through a
+provider-neutral storage port.
 
 ## Consequences
 

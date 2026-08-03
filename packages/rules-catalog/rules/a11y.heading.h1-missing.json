@@ -1,0 +1,16 @@
+{
+  "ruleId": "a11y.heading.h1-missing",
+  "version": "1.0.0",
+  "category": "ACCESSIBILITY",
+  "classification": "WARNING",
+  "defaultSeverity": "LOW",
+  "defaultImpact": "MEDIUM",
+  "defaultEffort": "LOW",
+  "scope": "PAGE",
+  "requiredFacts": ["dom.heading.h1Count"],
+  "optionalFacts": [],
+  "dependencies": [],
+  "scoreFamily": "accessibility",
+  "references": ["https://www.w3.org/WAI/WCAG22/Understanding/headings-and-labels.html"],
+  "fixTemplates": []
+}

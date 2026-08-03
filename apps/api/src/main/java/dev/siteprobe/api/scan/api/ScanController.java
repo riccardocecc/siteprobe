@@ -2,6 +2,7 @@ package dev.siteprobe.api.scan.api;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
@@ -16,11 +17,15 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import dev.siteprobe.api.scan.api.ScanApiModels.CreateScanRequest;
 import dev.siteprobe.api.scan.api.ScanApiModels.CreateScanResponse;
 import dev.siteprobe.api.scan.api.ScanApiModels.EffectiveLimits;
+import dev.siteprobe.api.scan.api.ScanApiModels.FindingEvidenceResponse;
+import dev.siteprobe.api.scan.api.ScanApiModels.FindingListResponse;
+import dev.siteprobe.api.scan.api.ScanApiModels.FindingResponse;
 import dev.siteprobe.api.scan.api.ScanApiModels.ScanCoverage;
 import dev.siteprobe.api.scan.api.ScanApiModels.ScanProgress;
 import dev.siteprobe.api.scan.api.ScanApiModels.ScanStatusResponse;
@@ -33,6 +38,11 @@ import dev.siteprobe.api.scan.orchestration.ScanCancellationService;
 import dev.siteprobe.api.scan.orchestration.ScanQueryService;
 import dev.siteprobe.api.scan.orchestration.ScanSnapshot;
 import dev.siteprobe.api.scan.orchestration.ScanSubmissionService;
+import dev.siteprobe.api.rules.EvaluatedFinding.Category;
+import dev.siteprobe.api.rules.Finding.Classification;
+import dev.siteprobe.api.rules.Finding.Severity;
+import dev.siteprobe.api.staticanalysis.FindingSnapshot;
+import dev.siteprobe.api.staticanalysis.StaticAnalysisPersistenceService;
 
 @Validated
 @RestController
@@ -44,18 +54,52 @@ public class ScanController {
 	private final ScanCancellationService cancellationService;
 	private final ScanConfigResolver configResolver;
 	private final ScanApiUriFactory uriFactory;
+	private final StaticAnalysisPersistenceService staticAnalysisPersistenceService;
 
 	public ScanController(
 			ScanSubmissionService submissionService,
 			ScanQueryService queryService,
 			ScanCancellationService cancellationService,
 			ScanConfigResolver configResolver,
-			ScanApiUriFactory uriFactory) {
+			ScanApiUriFactory uriFactory,
+			StaticAnalysisPersistenceService staticAnalysisPersistenceService) {
 		this.submissionService = submissionService;
 		this.queryService = queryService;
 		this.cancellationService = cancellationService;
 		this.configResolver = configResolver;
 		this.uriFactory = uriFactory;
+		this.staticAnalysisPersistenceService = staticAnalysisPersistenceService;
+	}
+
+	@GetMapping("/{scanId}/findings")
+	public FindingListResponse findings(
+			@PathVariable UUID scanId,
+			@RequestParam(required = false) Category category,
+			@RequestParam(required = false) Classification classification,
+			@RequestParam(required = false) Severity severity) {
+		ScanId id = new ScanId(scanId);
+		queryService.get(id);
+		var findings = staticAnalysisPersistenceService.find(
+				id,
+				category == null ? null : category.name(),
+				classification == null ? null : classification.name(),
+				severity == null ? null : severity.name());
+		return new FindingListResponse(scanId, findings.size(), findings.stream()
+			.map(ScanController::response)
+			.toList());
+	}
+
+	private static FindingResponse response(FindingSnapshot finding) {
+		var evidence = finding.evidence();
+		return new FindingResponse(
+				finding.findingId(), finding.pageId(), finding.ruleId(), finding.ruleVersion(),
+				finding.rulesetVersion(), finding.category(), finding.classification(), finding.severity(),
+				finding.confidence(), finding.impact(), finding.effort(), finding.status(),
+				finding.titleSimple(), finding.descriptionSimple(), finding.titleDeveloper(),
+				finding.descriptionDeveloper(), finding.recommendation(), finding.affectedUrls(),
+				finding.firstObservedAt(), finding.sourceEngines(), List.of(new FindingEvidenceResponse(
+						evidence.type(), evidence.observationId(), evidence.sourceUrl(), evidence.selector(),
+						evidence.excerpt(), evidence.redacted(), evidence.data())));
 	}
 
 	@PostMapping

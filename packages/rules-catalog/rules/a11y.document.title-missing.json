@@ -1,0 +1,16 @@
+{
+  "ruleId": "a11y.document.title-missing",
+  "version": "1.0.0",
+  "category": "ACCESSIBILITY",
+  "classification": "ERROR",
+  "defaultSeverity": "MEDIUM",
+  "defaultImpact": "HIGH",
+  "defaultEffort": "LOW",
+  "scope": "PAGE",
+  "requiredFacts": ["dom.document.title"],
+  "optionalFacts": [],
+  "dependencies": [],
+  "scoreFamily": "accessibility",
+  "references": ["https://www.w3.org/WAI/WCAG22/Understanding/page-titled.html"],
+  "fixTemplates": []
+}

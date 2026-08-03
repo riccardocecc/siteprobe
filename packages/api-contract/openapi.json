@@ -120,6 +120,31 @@
           }
         }
       }
+    },
+    "/api/v1/scans/{scanId}/findings": {
+      "parameters": [
+        { "$ref": "#/components/parameters/ScanId" },
+        { "name": "category", "in": "query", "schema": { "$ref": "#/components/schemas/FindingCategory" } },
+        { "name": "classification", "in": "query", "schema": { "$ref": "#/components/schemas/FindingClassification" } },
+        { "name": "severity", "in": "query", "schema": { "$ref": "#/components/schemas/FindingSeverity" } }
+      ],
+      "get": {
+        "operationId": "listScanFindings",
+        "tags": ["Scans"],
+        "summary": "List persisted findings and typed evidence",
+        "responses": {
+          "200": {
+            "description": "Findings produced by the scan",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/FindingListResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" }
+        }
+      }
     }
   },
   "components": {
@@ -450,6 +475,79 @@
           "FAILED",
           "CANCELLED"
         ]
+      },
+      "FindingListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scanId", "total", "items"],
+        "properties": {
+          "scanId": { "type": "string", "format": "uuid" },
+          "total": { "type": "integer", "minimum": 0 },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } }
+        }
+      },
+      "Finding": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "findingId", "pageId", "ruleId", "ruleVersion", "rulesetVersion", "category",
+          "classification", "severity", "confidence", "impact", "effort", "status",
+          "titleSimple", "descriptionSimple", "titleDeveloper", "descriptionDeveloper",
+          "recommendation", "affectedUrls", "firstObservedAt", "sourceEngines", "evidence"
+        ],
+        "properties": {
+          "findingId": { "type": "string", "format": "uuid" },
+          "pageId": { "type": "string", "format": "uuid" },
+          "ruleId": { "type": "string" },
+          "ruleVersion": { "type": "string" },
+          "rulesetVersion": { "type": "string" },
+          "category": { "$ref": "#/components/schemas/FindingCategory" },
+          "classification": { "$ref": "#/components/schemas/FindingClassification" },
+          "severity": { "$ref": "#/components/schemas/FindingSeverity" },
+          "confidence": { "$ref": "#/components/schemas/FindingLevel" },
+          "impact": { "$ref": "#/components/schemas/FindingLevel" },
+          "effort": { "$ref": "#/components/schemas/FindingLevel" },
+          "status": { "type": "string", "enum": ["ACTIVE", "RESOLVED", "IGNORED"] },
+          "titleSimple": { "type": "string" },
+          "descriptionSimple": { "type": "string" },
+          "titleDeveloper": { "type": "string" },
+          "descriptionDeveloper": { "type": "string" },
+          "recommendation": { "type": "string" },
+          "affectedUrls": { "type": "array", "items": { "type": "string", "format": "uri" } },
+          "firstObservedAt": { "type": "string", "format": "date-time" },
+          "sourceEngines": { "type": "array", "items": { "type": "string" } },
+          "evidence": { "type": "array", "items": { "$ref": "#/components/schemas/FindingEvidence" } }
+        }
+      },
+      "FindingEvidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "observationId", "sourceUrl", "redacted", "data"],
+        "properties": {
+          "type": { "type": "string", "enum": ["HTTP_EXCHANGE", "HTTP_HEADER", "DOM_NODE"] },
+          "observationId": { "type": "string", "format": "uuid" },
+          "sourceUrl": { "type": "string", "format": "uri" },
+          "selector": { "type": ["string", "null"] },
+          "excerpt": { "type": ["string", "null"], "maxLength": 500 },
+          "redacted": { "type": "boolean" },
+          "data": { "type": "object", "additionalProperties": true }
+        }
+      },
+      "FindingCategory": {
+        "type": "string",
+        "enum": ["SECURITY", "PERFORMANCE", "ACCESSIBILITY", "TECHNICAL_SEO", "INFRASTRUCTURE", "PRIVACY", "CRAWL", "CONSISTENCY"]
+      },
+      "FindingClassification": {
+        "type": "string",
+        "enum": ["ERROR", "WARNING", "OPPORTUNITY", "PASSED", "MANUAL_REVIEW", "NOT_APPLICABLE", "EXECUTION_ERROR"]
+      },
+      "FindingSeverity": {
+        "type": "string",
+        "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+      },
+      "FindingLevel": {
+        "type": "string",
+        "enum": ["HIGH", "MEDIUM", "LOW"]
       },
       "ProblemDetails": {
         "type": "object",

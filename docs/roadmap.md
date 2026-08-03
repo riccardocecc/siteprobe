@@ -7,7 +7,9 @@ The work packages are an implementation order, not separate product versions.
    manual redirects, HTTP/TLS observations, PostgreSQL/artifact persistence and
    asynchronous scan-task orchestration with retry, lease recovery, cancellation
    and public create/status/cancel REST endpoints.
-3. Static rules: HTML observations, initial rules and typed evidence.
+3. Static rules (in progress): static HTML observation/persistence, six initial
+   versioned rules, typed evidence and findings API are implemented. Remaining:
+   broader catalog coverage, descriptor-driven loading and rule dependency planning.
 4. Crawler: robots, sitemaps, bounded frontier, graph and trap prevention.
 5. Browser worker: isolated Playwright, DOM, network, console, storage and screenshot.
 6. Accessibility: axe adapter, manual review and deduplication.

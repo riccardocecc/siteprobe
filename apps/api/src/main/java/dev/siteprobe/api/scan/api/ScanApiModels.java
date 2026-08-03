@@ -85,6 +85,43 @@ public final class ScanApiModels {
 			int failedPages) {
 	}
 
+	public record FindingListResponse(UUID scanId, int total, List<FindingResponse> items) {
+	}
+
+	public record FindingResponse(
+			UUID findingId,
+			UUID pageId,
+			String ruleId,
+			String ruleVersion,
+			String rulesetVersion,
+			String category,
+			String classification,
+			String severity,
+			String confidence,
+			String impact,
+			String effort,
+			String status,
+			String titleSimple,
+			String descriptionSimple,
+			String titleDeveloper,
+			String descriptionDeveloper,
+			String recommendation,
+			List<String> affectedUrls,
+			Instant firstObservedAt,
+			List<String> sourceEngines,
+			List<FindingEvidenceResponse> evidence) {
+	}
+
+	public record FindingEvidenceResponse(
+			String type,
+			UUID observationId,
+			String sourceUrl,
+			String selector,
+			String excerpt,
+			boolean redacted,
+			java.util.Map<String, Object> data) {
+	}
+
 	public record ProblemDetails(
 			String type,
 			String title,

@@ -1,0 +1,16 @@
+{
+  "ruleId": "infra.http.content-type-not-html",
+  "version": "1.0.0",
+  "category": "INFRASTRUCTURE",
+  "classification": "ERROR",
+  "defaultSeverity": "MEDIUM",
+  "defaultImpact": "HIGH",
+  "defaultEffort": "LOW",
+  "scope": "PAGE",
+  "requiredFacts": ["http.headers.content-type"],
+  "optionalFacts": [],
+  "dependencies": [],
+  "scoreFamily": "infrastructure",
+  "references": ["https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Type"],
+  "fixTemplates": []
+}

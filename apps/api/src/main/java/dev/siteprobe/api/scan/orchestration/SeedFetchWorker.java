@@ -63,6 +63,7 @@ public class SeedFetchWorker {
 		try {
 			String requestedUrl = executionService.start(task.taskId());
 			SecureFetchResult result = fetcher.fetch(task.scanId(), requestedUrl);
+			executionService.beginConsolidation(task.taskId());
 			executionService.completeSuccess(task.taskId(), result);
 		}
 		catch (RuntimeException exception) {

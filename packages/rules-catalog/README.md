@@ -1,5 +1,9 @@
 # Rules catalog
 
+Versioned descriptors live under `rules/` and are validated with the shared
+contract suite. The first WP3 slice covers final HTTP status/content type, CSP,
+document language/title and primary-heading presence.
+
 Rule identifiers and descriptors live outside engine code. Each rule will carry:
 
 - a stable rule ID and semantic version;

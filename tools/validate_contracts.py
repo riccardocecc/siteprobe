@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -60,9 +61,47 @@ def validate_file(path: Path) -> list[str]:
                 errors.append(
                     f"{path.relative_to(ROOT)}: missing top-level {required_key}"
                 )
+    elif path.parent.name == "rules":
+        errors.extend(validate_rule_descriptor(path, document))
     elif "$schema" not in document:
         errors.append(f"{path.relative_to(ROOT)}: JSON Schema must declare $schema")
 
+    return errors
+
+
+def validate_rule_descriptor(path: Path, document: Any) -> list[str]:
+    schema_path = path.parent.parent / "rule-descriptor.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    label = path.relative_to(ROOT)
+    if not isinstance(document, dict):
+        return [f"{label}: rule descriptor must be an object"]
+
+    errors: list[str] = []
+    required = set(schema["required"])
+    properties = schema["properties"]
+    for name in sorted(required - document.keys()):
+        errors.append(f"{label}: missing required property {name}")
+    for name in sorted(document.keys() - properties.keys()):
+        errors.append(f"{label}: unknown property {name}")
+
+    for name, value in document.items():
+        rules = properties.get(name, {})
+        expected_type = rules.get("type")
+        if expected_type == "string" and not isinstance(value, str):
+            errors.append(f"{label}: {name} must be a string")
+            continue
+        if expected_type == "array" and not isinstance(value, list):
+            errors.append(f"{label}: {name} must be an array")
+            continue
+        if "enum" in rules and value not in rules["enum"]:
+            errors.append(f"{label}: {name} has unsupported value {value}")
+        if isinstance(value, str) and "pattern" in rules and not re.fullmatch(rules["pattern"], value):
+            errors.append(f"{label}: {name} does not match its required pattern")
+        if isinstance(value, list):
+            if rules.get("uniqueItems") and len(value) != len(set(value)):
+                errors.append(f"{label}: {name} must contain unique values")
+            if any(not isinstance(item, str) for item in value):
+                errors.append(f"{label}: {name} may contain only strings")
     return errors
 
 
