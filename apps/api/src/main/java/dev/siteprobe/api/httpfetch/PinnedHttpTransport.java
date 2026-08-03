@@ -3,18 +3,26 @@ package dev.siteprobe.api.httpfetch;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
-import java.net.ConnectException;
+import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 
+import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.SSLSession;
 
 import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -51,6 +59,7 @@ public final class PinnedHttpTransport implements HttpTransport {
 	private final long maxBodyBytes;
 	private final String userAgent;
 	private final Clock clock;
+	private final SSLContext sslContext;
 
 	@Autowired
 	public PinnedHttpTransport(SiteProbeProperties properties) {
@@ -59,7 +68,8 @@ public final class PinnedHttpTransport implements HttpTransport {
 				properties.fetch().requestTimeout(),
 				properties.fetch().maxHtmlBytes(),
 				properties.fetch().userAgent(),
-				Clock.systemUTC());
+				Clock.systemUTC(),
+				SSLContexts.createSystemDefault());
 	}
 
 	PinnedHttpTransport(
@@ -68,11 +78,28 @@ public final class PinnedHttpTransport implements HttpTransport {
 			long maxBodyBytes,
 			String userAgent,
 			Clock clock) {
+		this(
+				connectTimeout,
+				requestTimeout,
+				maxBodyBytes,
+				userAgent,
+				clock,
+				SSLContexts.createSystemDefault());
+	}
+
+	PinnedHttpTransport(
+			Duration connectTimeout,
+			Duration requestTimeout,
+			long maxBodyBytes,
+			String userAgent,
+			Clock clock,
+			SSLContext sslContext) {
 		this.connectTimeout = connectTimeout;
 		this.requestTimeout = requestTimeout;
 		this.maxBodyBytes = maxBodyBytes;
 		this.userAgent = userAgent;
 		this.clock = clock;
+		this.sslContext = Objects.requireNonNull(sslContext, "sslContext must not be null");
 	}
 
 	@Override
@@ -112,6 +139,7 @@ public final class PinnedHttpTransport implements HttpTransport {
 					context,
 					response -> readResponse(response, context));
 			verifyRemoteAddress(payload.remoteAddress(), target.resolvedAddresses());
+			verifyTlsSessionPresent(target, payload.tlsSession());
 			return new HttpTransportResponse(
 					payload.statusCode(),
 					payload.reasonPhrase(),
@@ -123,7 +151,8 @@ public final class PinnedHttpTransport implements HttpTransport {
 					payload.remoteAddress().getAddress(),
 					payload.remoteAddress().getPort(),
 					startedAt,
-					Duration.ofNanos(System.nanoTime() - startedNanos));
+					Duration.ofNanos(System.nanoTime() - startedNanos),
+					Optional.ofNullable(payload.tlsSession()));
 		}
 		catch (ConnectTimeoutException exception) {
 			throw failure(
@@ -177,7 +206,7 @@ public final class PinnedHttpTransport implements HttpTransport {
 		return PoolingHttpClientConnectionManagerBuilder.create()
 			.setDnsResolver(dnsResolver)
 			.setTlsSocketStrategy(ClientTlsStrategyBuilder.create()
-					.setSslContext(SSLContexts.createSystemDefault())
+					.setSslContext(sslContext)
 					.setTlsVersions(TLS.V_1_3, TLS.V_1_2)
 					.setHostVerificationPolicy(HostnameVerificationPolicy.BOTH)
 					.buildClassic())
@@ -213,6 +242,7 @@ public final class PinnedHttpTransport implements HttpTransport {
 		long declaredLength = response.getEntity() == null
 				? 0
 				: response.getEntity().getContentLength();
+		TransportTlsSession tlsSession = tlsSession(context, remoteAddress);
 		return new ResponsePayload(
 				statusCode,
 				response.getReasonPhrase(),
@@ -221,7 +251,40 @@ public final class PinnedHttpTransport implements HttpTransport {
 				body.bytes(),
 				body.truncated(),
 				declaredLength,
-				remoteAddress);
+				remoteAddress,
+				tlsSession);
+	}
+
+	private static TransportTlsSession tlsSession(
+			HttpClientContext context,
+			InetSocketAddress remoteAddress) throws SSLPeerUnverifiedException {
+		SSLSession session = context.getSSLSession();
+		if (session == null) {
+			return null;
+		}
+
+		List<X509Certificate> certificateChain = new ArrayList<>();
+		for (Certificate certificate : session.getPeerCertificates()) {
+			if (!(certificate instanceof X509Certificate x509Certificate)) {
+				throw new SSLPeerUnverifiedException(
+						"The peer supplied a non-X.509 certificate.");
+			}
+			certificateChain.add(x509Certificate);
+		}
+		String peerHost = session.getPeerHost();
+		if (peerHost == null || peerHost.isBlank()) {
+			peerHost = remoteAddress.getHostString();
+		}
+		int peerPort = session.getPeerPort() > 0
+				? session.getPeerPort()
+				: remoteAddress.getPort();
+		return new TransportTlsSession(
+				session.getProtocol(),
+				session.getCipherSuite(),
+				peerHost,
+				peerPort,
+				session.isValid(),
+				certificateChain);
 	}
 
 	private TransportHeader toHeader(Header header) {
@@ -260,6 +323,17 @@ public final class PinnedHttpTransport implements HttpTransport {
 		}
 	}
 
+	private static void verifyTlsSessionPresent(
+			ValidatedTarget target,
+			TransportTlsSession tlsSession) {
+		if ("https".equalsIgnoreCase(target.normalizedUri().getScheme()) && tlsSession == null) {
+			throw failure(
+					HttpTransportErrorCode.TLS_FAILURE,
+					"The verified TLS session is not available for evidence capture.",
+					null);
+		}
+	}
+
 	private static boolean isRedirect(int statusCode) {
 		return statusCode == 301
 				|| statusCode == 302
@@ -292,7 +366,8 @@ public final class PinnedHttpTransport implements HttpTransport {
 			byte[] body,
 			boolean bodyTruncated,
 			long declaredContentLength,
-			InetSocketAddress remoteAddress) {
+			InetSocketAddress remoteAddress,
+			TransportTlsSession tlsSession) {
 	}
 
 	private static final class DnsPinViolationException extends IOException {

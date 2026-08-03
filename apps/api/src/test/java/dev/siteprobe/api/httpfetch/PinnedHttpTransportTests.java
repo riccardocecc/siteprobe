@@ -40,6 +40,7 @@ class PinnedHttpTransportTests {
 			assertThat(response.statusCode()).isEqualTo(200);
 			assertThat(response.body()).isEqualTo("hello".getBytes(StandardCharsets.UTF_8));
 			assertThat(response.remoteAddress().isLoopbackAddress()).isTrue();
+			assertThat(response.tlsSession()).isEmpty();
 			assertThat(server.request().get(5, TimeUnit.SECONDS))
 				.contains("Host: pinned.test:" + server.port());
 		}

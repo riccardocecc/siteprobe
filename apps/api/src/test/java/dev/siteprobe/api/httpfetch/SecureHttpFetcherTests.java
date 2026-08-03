@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 
@@ -55,6 +56,23 @@ class SecureHttpFetcherTests {
 					"Set-Cookie",
 					"session=<redacted>; Path=/; HttpOnly",
 					true));
+	}
+
+	@Test
+	void exposesTlsEvidenceAlongsideTheHttpObservation() {
+		QueueTransport transport = new QueueTransport(tlsResponse(200, List.of(), "secure"));
+		SecureHttpFetcher fetcher = fetcher(
+				resolver(Map.of("example.com", List.of(PUBLIC_ADDRESS))),
+				transport,
+				10);
+
+		SecureFetchResult result = fetcher.fetch(SCAN_ID, "https://example.com/");
+
+		assertThat(result.observations()).hasSize(1);
+		assertThat(result.tlsObservations()).hasSize(1);
+		assertThat(result.tlsObservations().getFirst().hopIndex()).isZero();
+		assertThat(result.tlsObservations().getFirst().protocol()).isEqualTo("TLSv1.3");
+		assertThat(result.tlsObservations().getFirst().certificateChain()).hasSize(1);
 	}
 
 	@Test
@@ -174,7 +192,7 @@ class SecureHttpFetcherTests {
 	@Test
 	void wrapsTransportFailuresAndKeepsPreviousHops() {
 		QueueTransport transport = new QueueTransport(
-				response(302, List.of(new TransportHeader("Location", "/next")), ""));
+				tlsResponse(302, List.of(new TransportHeader("Location", "/next")), ""));
 		transport.failWhenEmpty = true;
 		SecureHttpFetcher fetcher = fetcher(
 				resolver(Map.of("example.com", List.of(PUBLIC_ADDRESS))),
@@ -188,6 +206,7 @@ class SecureHttpFetcherTests {
 						assertThat(error.code())
 							.isEqualTo(SecureFetchErrorCode.TRANSPORT_FAILURE);
 						assertThat(error.partialObservations()).hasSize(1);
+						assertThat(error.partialTlsObservations()).hasSize(1);
 						assertThat(error.getCause()).isInstanceOf(HttpTransportException.class);
 					});
 	}
@@ -247,6 +266,32 @@ class SecureHttpFetcherTests {
 				443,
 				Instant.parse("2026-08-03T16:00:00Z"),
 				Duration.ofMillis(5));
+	}
+
+	private static HttpTransportResponse tlsResponse(
+			int status,
+			List<TransportHeader> headers,
+			String body) {
+		byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+		return new HttpTransportResponse(
+				status,
+				"",
+				"HTTP/1.1",
+				headers,
+				bytes,
+				false,
+				bytes.length,
+				PUBLIC_ADDRESS,
+				443,
+				Instant.parse("2027-01-15T12:00:00Z"),
+				Duration.ofMillis(5),
+				Optional.of(new TransportTlsSession(
+						"TLSv1.3",
+						"TLS_AES_128_GCM_SHA256",
+						"example.com",
+						443,
+						true,
+						List.of(TlsTestMaterial.certificate()))));
 	}
 
 	private static InetAddress address(String value) {

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import dev.siteprobe.api.configuration.SiteProbeProperties;
 import dev.siteprobe.api.observations.http.HttpExchangeObservation;
+import dev.siteprobe.api.observations.tls.TlsObservation;
 import dev.siteprobe.api.scan.domain.ScanId;
 import dev.siteprobe.api.targetsecurity.TargetPolicyException;
 import dev.siteprobe.api.targetsecurity.TargetUrlPolicy;
@@ -42,17 +43,19 @@ public final class SecureHttpFetcher {
 	public SecureFetchResult fetch(ScanId scanId, String rawUrl) {
 		ValidatedTarget currentTarget = targetUrlPolicy.validate(rawUrl);
 		List<HttpExchangeObservation> observations = new ArrayList<>();
+		List<TlsObservation> tlsObservations = new ArrayList<>();
 		Set<String> visited = new HashSet<>();
 		int redirectsFollowed = 0;
 
 		while (true) {
-			checkCancellation(observations);
+			checkCancellation(observations, tlsObservations);
 			String fingerprint = currentTarget.normalizedUri().toString();
 			if (!visited.add(fingerprint)) {
 				throw new SecureFetchException(
 						SecureFetchErrorCode.REDIRECT_LOOP,
 						"The redirect chain contains a loop.",
-						observations);
+						observations,
+						tlsObservations);
 			}
 
 			HttpTransportResponse response;
@@ -64,28 +67,33 @@ public final class SecureHttpFetcher {
 						SecureFetchErrorCode.TRANSPORT_FAILURE,
 						"The HTTP transport failed.",
 						observations,
+						tlsObservations,
 						exception);
 			}
 
+			int hopIndex = observations.size();
 			observations.add(HttpObservationFactory.create(
 					scanId,
-					observations.size(),
+					hopIndex,
 					currentTarget,
 					response));
+			TlsObservationFactory.create(scanId, hopIndex, currentTarget, response)
+				.ifPresent(tlsObservations::add);
 
 			if (!isRedirect(response.statusCode())) {
-				return new SecureFetchResult(observations, currentTarget);
+				return new SecureFetchResult(observations, tlsObservations, currentTarget);
 			}
 
 			String location = response.firstHeader("Location").orElse(null);
 			if (location == null || location.isBlank()) {
-				return new SecureFetchResult(observations, currentTarget);
+				return new SecureFetchResult(observations, tlsObservations, currentTarget);
 			}
 			if (redirectsFollowed >= maxRedirects) {
 				throw new SecureFetchException(
 						SecureFetchErrorCode.REDIRECT_LIMIT_REACHED,
 						"The redirect budget was exhausted.",
-						observations);
+						observations,
+						tlsObservations);
 			}
 
 			try {
@@ -96,18 +104,22 @@ public final class SecureHttpFetcher {
 						SecureFetchErrorCode.REDIRECT_REJECTED,
 						"The redirect target was rejected by policy.",
 						observations,
+						tlsObservations,
 						exception);
 			}
 			redirectsFollowed++;
 		}
 	}
 
-	private static void checkCancellation(List<HttpExchangeObservation> observations) {
+	private static void checkCancellation(
+			List<HttpExchangeObservation> observations,
+			List<TlsObservation> tlsObservations) {
 		if (Thread.currentThread().isInterrupted()) {
 			throw new SecureFetchException(
 					SecureFetchErrorCode.CANCELLED,
 					"The fetch was cancelled.",
-					observations);
+					observations,
+					tlsObservations);
 		}
 	}
 

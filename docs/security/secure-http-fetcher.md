@@ -1,7 +1,9 @@
 # Secure HTTP fetcher
 
 SecureHttpFetcher follows a redirect chain one hop at a time. Every hop passes through
-TargetUrlPolicy and produces an immutable HttpExchangeObservation.
+TargetUrlPolicy and produces an immutable HttpExchangeObservation. A completed
+HTTPS hop also produces a TlsObservation from the verified TLS session used by
+that same exchange.
 
 ## Transport guarantees
 
@@ -42,8 +44,29 @@ Set-Cookie values, authentication headers, Location user information, query valu
 and fragments are removed from observation headers. The internal raw Location is
 used only long enough to validate the next hop.
 
+### TLS evidence
+
+For every completed HTTPS hop, TlsObservation records:
+
+- negotiated TLS protocol and cipher suite;
+- peer host, peer port and session validity;
+- successful trust-chain and hostname verification;
+- the ordered X.509 peer certificate chain;
+- subject, issuer, serial number and SHA-256 fingerprint for every certificate;
+- signature and public-key algorithms;
+- validity interval and validity at observation time;
+- CA constraint, DNS/IP subject alternative names, key usage and extended-key-usage
+  OIDs.
+
+TLS data is captured from HttpClientContext before the request-scoped connection is
+released. There is no second probe and no trust-all or hostname-verification bypass.
+If trust validation, hostname verification or TLS negotiation fails, the hop produces
+the stable TLS_FAILURE transport error and no successful TLS observation.
+
+HTTP and TLS observations share scan ID, hop index, normalized URL and observation
+time, so persistence can retain their exchange-level relationship.
+
 ## Remaining WP2 work
 
-- Capture certificate chain, issuer, SAN, validity, protocol and cipher observations.
 - Persist HTTP/TLS observations and large bodies/artifacts.
 - Add the asynchronous scan task that invokes the fetcher.

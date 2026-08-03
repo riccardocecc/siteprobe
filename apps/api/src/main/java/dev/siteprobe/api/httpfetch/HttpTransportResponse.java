@@ -19,7 +19,8 @@ public record HttpTransportResponse(
 		InetAddress remoteAddress,
 		int remotePort,
 		Instant startedAt,
-		Duration duration) {
+		Duration duration,
+		Optional<TransportTlsSession> tlsSession) {
 
 	public HttpTransportResponse {
 		if (statusCode < 100 || statusCode > 999) {
@@ -35,6 +36,34 @@ public record HttpTransportResponse(
 		}
 		Objects.requireNonNull(startedAt, "startedAt must not be null");
 		Objects.requireNonNull(duration, "duration must not be null");
+		Objects.requireNonNull(tlsSession, "tlsSession must not be null");
+	}
+
+	public HttpTransportResponse(
+			int statusCode,
+			String reasonPhrase,
+			String protocol,
+			List<TransportHeader> headers,
+			byte[] body,
+			boolean bodyTruncated,
+			long declaredContentLength,
+			InetAddress remoteAddress,
+			int remotePort,
+			Instant startedAt,
+			Duration duration) {
+		this(
+				statusCode,
+				reasonPhrase,
+				protocol,
+				headers,
+				body,
+				bodyTruncated,
+				declaredContentLength,
+				remoteAddress,
+				remotePort,
+				startedAt,
+				duration,
+				Optional.empty());
 	}
 
 	@Override

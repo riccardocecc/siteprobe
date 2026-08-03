@@ -4,8 +4,8 @@ The work packages are an implementation order, not separate product versions.
 
 1. Foundation (completed): monorepo, contracts, PostgreSQL, Redis, artifact port and CI.
 2. Secure fetch (in progress): target policy, DNS/IP checks, pinned HTTP transport,
-   manual redirects and HTTP observations completed; detailed TLS observations and
-   persistence remain.
+   manual redirects, HTTP observations and detailed verified TLS observations
+   completed; persistence and asynchronous task integration remain.
 3. Static rules: HTML observations, initial rules and typed evidence.
 4. Crawler: robots, sitemaps, bounded frontier, graph and trap prevention.
 5. Browser worker: isolated Playwright, DOM, network, console, storage and screenshot.
