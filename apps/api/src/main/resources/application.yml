@@ -23,6 +23,13 @@ siteprobe:
     max-pages-hard: 100
     max-depth-hard: 5
     deadline-hard: 20m
+  worker:
+    enabled: true
+    poll-interval: 1s
+    lease-timeout: 2m
+    max-attempts: 3
+    initial-retry-delay: 1s
+    max-retry-delay: 30s
   fetch:
     connect-timeout: 5s
     request-timeout: 20s

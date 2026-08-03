@@ -1,0 +1,297 @@
+package dev.siteprobe.api.scan.orchestration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import dev.siteprobe.api.TestcontainersConfiguration;
+import dev.siteprobe.api.httpfetch.HttpTransport;
+import dev.siteprobe.api.httpfetch.HttpTransportErrorCode;
+import dev.siteprobe.api.httpfetch.HttpTransportException;
+import dev.siteprobe.api.httpfetch.HttpTransportResponse;
+import dev.siteprobe.api.httpfetch.TransportHeader;
+import dev.siteprobe.api.scan.domain.ScanConfig;
+import dev.siteprobe.api.scan.domain.ScanConfig.Viewport;
+import dev.siteprobe.api.scan.domain.ScanProfile;
+import dev.siteprobe.api.scan.domain.ScanStatus;
+import dev.siteprobe.api.targetsecurity.DnsResolver;
+import dev.siteprobe.api.targetsecurity.ValidatedTarget;
+
+@Import({TestcontainersConfiguration.class, ScanOrchestrationIntegrationTests.WorkerTestConfiguration.class})
+@SpringBootTest(properties = {
+		"siteprobe.worker.poll-interval=1h",
+		"siteprobe.worker.initial-delay=1h",
+		"siteprobe.worker.initial-retry-delay=0s",
+		"siteprobe.worker.max-retry-delay=0s"
+})
+class ScanOrchestrationIntegrationTests {
+
+	private static final InetAddress PUBLIC_ADDRESS = address("93.184.216.34");
+
+	@Autowired
+	private ScanSubmissionService submissionService;
+
+	@Autowired
+	private ScanCancellationService cancellationService;
+
+	@Autowired
+	private ScanTaskClaimService claimService;
+
+	@Autowired
+	private SeedFetchWorker worker;
+
+	@Autowired
+	private TestHttpTransport transport;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
+	@BeforeEach
+	void cleanDatabase() {
+		jdbcTemplate.execute("TRUNCATE TABLE http_observation, artifact, scan CASCADE");
+		transport.reset();
+	}
+
+	@Test
+	void executesSeedFetchAndPersistsEvidenceEndToEnd() {
+		AcceptedScan accepted = submissionService.submit("https://example.com/path", config());
+
+		assertThat(accepted.status()).isEqualTo(ScanStatus.QUEUED);
+		assertThat(accepted.cancelToken()).hasSize(43);
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("QUEUED");
+		assertThat(value("SELECT status FROM scan_task WHERE scan_id = ?", accepted)).isEqualTo("READY");
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(value("SELECT status FROM scan_task WHERE scan_id = ?", accepted)).isEqualTo("SUCCEEDED");
+		assertThat(value("SELECT normalized_url FROM scan WHERE id = ?", accepted))
+			.isEqualTo("https://example.com/path");
+		assertThat(count("http_observation")).isEqualTo(1);
+		assertThat(transport.calls()).isEqualTo(1);
+	}
+
+	@Test
+	void retriesTransientTransportFailureThenCompletes() {
+		transport.failNextRequest();
+		AcceptedScan accepted = submissionService.submit("https://example.com/", config());
+
+		assertThat(worker.runOnce()).isTrue();
+		assertThat(value("SELECT status FROM scan_task WHERE scan_id = ?", accepted)).isEqualTo("RETRY_WAIT");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT attempt FROM scan_task WHERE scan_id = ?",
+				Integer.class,
+				accepted.scanId().value())).isEqualTo(1);
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("VALIDATING");
+
+		assertThat(worker.runOnce()).isTrue();
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(value("SELECT status FROM scan_task WHERE scan_id = ?", accepted)).isEqualTo("SUCCEEDED");
+		assertThat(transport.calls()).isEqualTo(2);
+	}
+
+	@Test
+	void cancellationPreventsQueuedTaskExecution() {
+		AcceptedScan accepted = submissionService.submit("https://example.com/", config());
+
+		cancellationService.cancel(accepted.scanId(), accepted.cancelToken());
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("CANCELLED");
+		assertThat(value("SELECT status FROM scan_task WHERE scan_id = ?", accepted)).isEqualTo("CANCELLED");
+		assertThat(worker.runOnce()).isFalse();
+		assertThat(transport.calls()).isZero();
+	}
+
+	@Test
+	void concurrentWorkersClaimATaskOnlyOnce() throws Exception {
+		submissionService.submit("https://example.com/", config());
+		int contenders = 4;
+		CountDownLatch start = new CountDownLatch(1);
+		try (var executor = Executors.newFixedThreadPool(contenders)) {
+			var claims = java.util.stream.IntStream.range(0, contenders)
+				.mapToObj(index -> executor.submit(() -> {
+					start.await(5, TimeUnit.SECONDS);
+					return claimService.claimNext("worker-" + index);
+				}))
+				.toList();
+			start.countDown();
+			long claimed = 0;
+			for (var claim : claims) {
+				if (claim.get(10, TimeUnit.SECONDS).isPresent()) {
+					claimed++;
+				}
+			}
+			assertThat(claimed).isEqualTo(1);
+		}
+	}
+
+	@Test
+	void reclaimsTaskAfterWorkerLeaseExpires() {
+		AcceptedScan accepted = submissionService.submit("https://example.com/", config());
+		ClaimedScanTask firstClaim = claimService.claimNext("worker-that-stopped").orElseThrow();
+		jdbcTemplate.update(
+				"UPDATE scan_task SET started_at = ? WHERE id = ?",
+				Timestamp.from(Instant.now().minus(Duration.ofMinutes(3))),
+				firstClaim.taskId());
+
+		ClaimedScanTask recovered = claimService.claimNext("replacement-worker").orElseThrow();
+
+		assertThat(recovered.taskId()).isEqualTo(firstClaim.taskId());
+		assertThat(recovered.attempt()).isEqualTo(1);
+		assertThat(value("SELECT worker_id FROM scan_task WHERE scan_id = ?", accepted))
+			.isEqualTo("replacement-worker");
+	}
+
+	@Test
+	void rejectsPrivateSeedTargetAsTerminalFailure() {
+		AcceptedScan accepted = submissionService.submit("http://127.0.0.1/", config());
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("FAILED");
+		assertThat(value("SELECT error_code FROM scan WHERE id = ?", accepted))
+			.isEqualTo("TARGET_NOT_PUBLIC");
+		assertThat(value("SELECT status FROM scan_task WHERE scan_id = ?", accepted)).isEqualTo("FAILED");
+		assertThat(transport.calls()).isZero();
+	}
+
+	@Test
+	void preservesPartialEvidenceWhenRedirectTargetIsRejected() {
+		transport.redirectNextRequestToPrivateTarget();
+		AcceptedScan accepted = submissionService.submit("https://example.com/", config());
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("FAILED");
+		assertThat(value("SELECT error_code FROM scan WHERE id = ?", accepted))
+			.isEqualTo("REDIRECT_REJECTED");
+		assertThat(count("http_observation")).isEqualTo(1);
+		assertThat(transport.calls()).isEqualTo(1);
+	}
+
+	private String value(String sql, AcceptedScan accepted) {
+		return jdbcTemplate.queryForObject(sql, String.class, accepted.scanId().value());
+	}
+
+	private int count(String table) {
+		return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+	}
+
+	private static ScanConfig config() {
+		return new ScanConfig(
+				ScanProfile.QUICK,
+				1,
+				0,
+				true,
+				false,
+				0,
+				0,
+				"it-IT",
+				Viewport.DESKTOP);
+	}
+
+	private static InetAddress address(String value) {
+		try {
+			return InetAddress.getByName(value);
+		}
+		catch (Exception exception) {
+			throw new IllegalStateException(exception);
+		}
+	}
+
+	@TestConfiguration(proxyBeanMethods = false)
+	static class WorkerTestConfiguration {
+
+		@Bean
+		@Primary
+		DnsResolver testDnsResolver() {
+			return host -> List.of(host.equals("127.0.0.1") ? address("127.0.0.1") : PUBLIC_ADDRESS);
+		}
+
+		@Bean
+		@Primary
+		TestHttpTransport testHttpTransport() {
+			return new TestHttpTransport();
+		}
+	}
+
+	static final class TestHttpTransport implements HttpTransport {
+
+		private final AtomicInteger calls = new AtomicInteger();
+		private final AtomicInteger failuresRemaining = new AtomicInteger();
+		private final AtomicBoolean redirectToPrivateTarget = new AtomicBoolean();
+
+		@Override
+		public HttpTransportResponse execute(ValidatedTarget target) {
+			calls.incrementAndGet();
+			if (failuresRemaining.getAndUpdate(value -> Math.max(0, value - 1)) > 0) {
+				throw new HttpTransportException(
+						HttpTransportErrorCode.CONNECT_TIMEOUT,
+						"The test connection timed out.");
+			}
+			if (redirectToPrivateTarget.getAndSet(false)) {
+				return response(target, 302, List.of(new TransportHeader("Location", "http://127.0.0.1/")));
+			}
+			return response(target, 200, List.of(new TransportHeader("Content-Type", "text/html")));
+		}
+
+		private HttpTransportResponse response(
+				ValidatedTarget target,
+				int status,
+				List<TransportHeader> headers) {
+			byte[] body = "<html>ok</html>".getBytes(StandardCharsets.UTF_8);
+			return new HttpTransportResponse(
+					status,
+					status == 200 ? "OK" : "Found",
+					"HTTP/1.1",
+					headers,
+					body,
+					false,
+					body.length,
+					PUBLIC_ADDRESS,
+					target.normalizedUri().getPort() > 0 ? target.normalizedUri().getPort() : 443,
+					Instant.now(),
+					Duration.ofMillis(10),
+					Optional.empty());
+		}
+
+		void failNextRequest() {
+			failuresRemaining.set(1);
+		}
+
+		void redirectNextRequestToPrivateTarget() {
+			redirectToPrivateTarget.set(true);
+		}
+
+		int calls() {
+			return calls.get();
+		}
+
+		void reset() {
+			calls.set(0);
+			failuresRemaining.set(0);
+			redirectToPrivateTarget.set(false);
+		}
+	}
+}

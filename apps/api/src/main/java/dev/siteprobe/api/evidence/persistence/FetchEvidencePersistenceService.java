@@ -77,7 +77,23 @@ public class FetchEvidencePersistenceService {
 
 	@Transactional
 	public PersistedFetchEvidence persist(SecureFetchResult result) {
-		ValidatedEvidence validated = validate(result);
+		if (result == null) {
+			throw invalid("Fetch evidence must not be null.");
+		}
+		return persist(result.observations(), result.tlsObservations());
+	}
+
+	@Transactional
+	public PersistedFetchEvidence persistPartial(
+			List<HttpExchangeObservation> httpObservations,
+			List<TlsObservation> tlsObservations) {
+		return persist(httpObservations, tlsObservations);
+	}
+
+	private PersistedFetchEvidence persist(
+			List<HttpExchangeObservation> httpObservations,
+			List<TlsObservation> tlsObservations) {
+		ValidatedEvidence validated = validate(httpObservations, tlsObservations);
 		List<UUID> httpIds = new ArrayList<>();
 		List<UUID> tlsIds = new ArrayList<>();
 		List<ArtifactId> artifactIds = new ArrayList<>();
@@ -107,14 +123,19 @@ public class FetchEvidencePersistenceService {
 		return new PersistedFetchEvidence(httpIds, tlsIds, artifactIds);
 	}
 
-	private ValidatedEvidence validate(SecureFetchResult result) {
-		if (result == null || result.observations().isEmpty()) {
+	private ValidatedEvidence validate(
+			List<HttpExchangeObservation> httpObservations,
+			List<TlsObservation> tlsObservations) {
+		if (httpObservations == null || httpObservations.isEmpty()) {
 			throw invalid("Fetch evidence must contain at least one HTTP observation.");
 		}
-		ScanId scanId = result.observations().getFirst().scanId();
+		if (tlsObservations == null) {
+			throw invalid("TLS observations must not be null.");
+		}
+		ScanId scanId = httpObservations.getFirst().scanId();
 		Map<Integer, HttpExchangeObservation> httpByHop = new HashMap<>();
 		Set<UUID> observationIds = new HashSet<>();
-		for (HttpExchangeObservation observation : result.observations()) {
+		for (HttpExchangeObservation observation : httpObservations) {
 			if (!scanId.equals(observation.scanId())) {
 				throw invalid("All HTTP observations must belong to the same scan.");
 			}
@@ -133,7 +154,7 @@ public class FetchEvidencePersistenceService {
 		}
 
 		Set<Integer> tlsHops = new HashSet<>();
-		for (TlsObservation observation : result.tlsObservations()) {
+		for (TlsObservation observation : tlsObservations) {
 			HttpExchangeObservation httpObservation = httpByHop.get(observation.hopIndex());
 			if (httpObservation == null) {
 				throw invalid("Every TLS observation must reference an HTTP hop.");
@@ -149,7 +170,7 @@ public class FetchEvidencePersistenceService {
 				throw invalid("Observation identifiers must be unique.");
 			}
 		}
-		return new ValidatedEvidence(result.observations(), result.tlsObservations());
+		return new ValidatedEvidence(httpObservations, tlsObservations);
 	}
 
 	private BodyPlacement placeBody(HttpExchangeObservation observation) {
