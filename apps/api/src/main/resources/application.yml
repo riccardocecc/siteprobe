@@ -41,3 +41,7 @@ siteprobe:
   retention:
     report-days: 30
     artifact-days: 14
+  evidence:
+    inline-body-max-bytes: 65536
+    artifact-directory: ${SITEPROBE_ARTIFACT_DIRECTORY:./var/artifacts}
+    signed-url-secret: ${SITEPROBE_ARTIFACT_SIGNING_SECRET:local-development-secret-change-before-production}

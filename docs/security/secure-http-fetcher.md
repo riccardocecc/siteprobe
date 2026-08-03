@@ -68,5 +68,4 @@ time, so persistence can retain their exchange-level relationship.
 
 ## Remaining WP2 work
 
-- Persist HTTP/TLS observations and large bodies/artifacts.
 - Add the asynchronous scan task that invokes the fetcher.
