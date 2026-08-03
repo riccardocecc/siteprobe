@@ -36,7 +36,9 @@ public record SiteProbeProperties(
 			@NotNull Duration connectTimeout,
 			@NotNull Duration requestTimeout,
 			@Positive long maxHtmlBytes,
-			@NotEmpty Set<@Min(1) @Max(65535) Integer> allowedPorts) {
+			@NotEmpty Set<@Min(1) @Max(65535) Integer> allowedPorts,
+			@Min(0) @Max(20) int maxRedirects,
+			@NotBlank String userAgent) {
 	}
 
 	public record Browser(

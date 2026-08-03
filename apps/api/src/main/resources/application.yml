@@ -30,6 +30,8 @@ siteprobe:
     allowed-ports:
       - 80
       - 443
+    max-redirects: 10
+    user-agent: SiteProbe/1.0
   browser:
     max-pages-per-scan: 10
     navigation-timeout: 30s
