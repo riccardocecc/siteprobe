@@ -1,0 +1,16 @@
+package dev.siteprobe.api.observations;
+
+public enum ObservationType {
+	DNS,
+	TLS,
+	HTTP_EXCHANGE,
+	HTTP_HEADERS,
+	REDIRECT_CHAIN,
+	STATIC_DOM,
+	RENDERED_DOM,
+	BROWSER_NETWORK,
+	BROWSER_CONSOLE,
+	LIGHTHOUSE,
+	AXE,
+	CRAWL_GRAPH
+}

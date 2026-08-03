@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://siteprobe.dev/schemas/worker/scan-result-1.0.json",
+  "title": "SiteProbe scan task result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "messageId",
+    "taskId",
+    "scanId",
+    "taskType",
+    "status",
+    "completedAt",
+    "artifactIds",
+    "observationIds"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "taskId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scanId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "taskType": {
+      "type": "string",
+      "enum": [
+        "SEED_VALIDATE_FETCH",
+        "ROBOTS_SITEMAP_DISCOVERY",
+        "CRAWL_PAGE",
+        "BROWSER_PAGE",
+        "LIGHTHOUSE_PAGE",
+        "CONSOLIDATE_PAGE",
+        "CONSISTENCY_SITE",
+        "GENERATE_FIX_PACK",
+        "BUILD_EXPORT"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "SUCCEEDED",
+        "RETRYABLE_FAILURE",
+        "TERMINAL_FAILURE",
+        "CANCELLED"
+      ]
+    },
+    "completedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "artifactIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "uniqueItems": true
+    },
+    "observationIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "uniqueItems": true
+    },
+    "error": {
+      "$ref": "#/$defs/WorkerError"
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    }
+  },
+  "$defs": {
+    "WorkerError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

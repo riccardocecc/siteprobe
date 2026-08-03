@@ -1,0 +1,518 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SiteProbe Public API",
+    "version": "1.0.0",
+    "description": "Contract-first API for asynchronous SiteProbe scans."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Scans"
+    }
+  ],
+  "paths": {
+    "/api/v1/scans": {
+      "post": {
+        "operationId": "createScan",
+        "tags": [
+          "Scans"
+        ],
+        "summary": "Create an asynchronous scan",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateScanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The scan was accepted",
+            "headers": {
+              "Location": {
+                "description": "Scan status resource",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateScanResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/api/v1/scans/{scanId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ScanId"
+        }
+      ],
+      "get": {
+        "operationId": "getScan",
+        "tags": [
+          "Scans"
+        ],
+        "summary": "Get scan status and coverage",
+        "responses": {
+          "200": {
+            "description": "Current scan state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanStatusResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancelScan",
+        "tags": [
+          "Scans"
+        ],
+        "summary": "Request cooperative scan cancellation",
+        "parameters": [
+          {
+            "name": "X-Cancel-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 32,
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Cancellation was accepted"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "ScanId": {
+        "name": "scanId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "A user-safe API error",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "CreateScanRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "url",
+          "profile"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 4096
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ScanProfile"
+          },
+          "options": {
+            "$ref": "#/components/schemas/ScanOptions"
+          }
+        }
+      },
+      "ScanOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "maxPages": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxDepth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "respectRobots": {
+            "type": "boolean",
+            "default": true
+          },
+          "includeSubdomains": {
+            "type": "boolean",
+            "default": false
+          },
+          "browserPageBudget": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lighthousePageBudget": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "locale": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+            "default": "en-US"
+          },
+          "viewport": {
+            "type": "string",
+            "enum": [
+              "MOBILE",
+              "DESKTOP"
+            ],
+            "default": "MOBILE"
+          }
+        }
+      },
+      "CreateScanResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scanId",
+          "status",
+          "statusUrl",
+          "reportUrl",
+          "cancelToken",
+          "effectiveLimits"
+        ],
+        "properties": {
+          "scanId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "const": "QUEUED"
+          },
+          "statusUrl": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "reportUrl": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "cancelToken": {
+            "type": "string",
+            "minLength": 32
+          },
+          "effectiveLimits": {
+            "$ref": "#/components/schemas/EffectiveLimits"
+          }
+        }
+      },
+      "ScanStatusResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scanId",
+          "status",
+          "target",
+          "profile",
+          "progress",
+          "coverage",
+          "createdAt"
+        ],
+        "properties": {
+          "scanId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanStatus"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ScanTarget"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ScanProfile"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ScanProgress"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/ScanCoverage"
+          },
+          "reportUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri-reference"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ScanTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestedUrl"
+        ],
+        "properties": {
+          "requestedUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "normalizedUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "finalUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          }
+        }
+      },
+      "ScanProgress": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stage",
+          "completedTasks",
+          "plannedTasks"
+        ],
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/ScanStatus"
+          },
+          "completedTasks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "plannedTasks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 240
+          }
+        }
+      },
+      "ScanCoverage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "discoveredUrls",
+          "crawledPages",
+          "browserPages",
+          "lighthousePages",
+          "failedPages"
+        ],
+        "properties": {
+          "discoveredUrls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "crawledPages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "browserPages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lighthousePages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skippedByRobots": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          },
+          "failedPages": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "EffectiveLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "maxPages",
+          "maxDepth",
+          "browserPageBudget",
+          "lighthousePageBudget",
+          "deadlineSeconds"
+        ],
+        "properties": {
+          "maxPages": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxDepth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "browserPageBudget": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lighthousePageBudget": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deadlineSeconds": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "ScanProfile": {
+        "type": "string",
+        "enum": [
+          "QUICK",
+          "STANDARD",
+          "FULL",
+          "CUSTOM"
+        ]
+      },
+      "ScanStatus": {
+        "type": "string",
+        "enum": [
+          "QUEUED",
+          "VALIDATING",
+          "DISCOVERING",
+          "CRAWLING",
+          "BROWSER_ANALYSIS",
+          "LIGHTHOUSE",
+          "CONSOLIDATING",
+          "COMPLETED",
+          "PARTIAL",
+          "FAILED",
+          "CANCELLED"
+        ]
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "invalidParams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvalidParam"
+            },
+            "default": []
+          }
+        }
+      },
+      "InvalidParam": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "reason"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

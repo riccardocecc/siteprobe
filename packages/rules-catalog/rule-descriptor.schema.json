@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://siteprobe.dev/schemas/rules/rule-descriptor-1.0.json",
+  "title": "SiteProbe rule descriptor",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ruleId",
+    "version",
+    "category",
+    "classification",
+    "defaultSeverity",
+    "defaultImpact",
+    "defaultEffort",
+    "scope",
+    "requiredFacts",
+    "optionalFacts",
+    "dependencies",
+    "scoreFamily",
+    "references",
+    "fixTemplates"
+  ],
+  "properties": {
+    "ruleId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "SECURITY",
+        "PERFORMANCE",
+        "ACCESSIBILITY",
+        "TECHNICAL_SEO",
+        "INFRASTRUCTURE",
+        "PRIVACY",
+        "CRAWL",
+        "CONSISTENCY"
+      ]
+    },
+    "classification": {
+      "type": "string",
+      "enum": [
+        "ERROR",
+        "WARNING",
+        "OPPORTUNITY",
+        "PASSED",
+        "MANUAL_REVIEW",
+        "NOT_APPLICABLE",
+        "EXECUTION_ERROR"
+      ]
+    },
+    "defaultSeverity": {
+      "type": "string",
+      "enum": [
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+        "INFO"
+      ]
+    },
+    "defaultImpact": {
+      "type": "string",
+      "enum": [
+        "HIGH",
+        "MEDIUM",
+        "LOW"
+      ]
+    },
+    "defaultEffort": {
+      "type": "string",
+      "enum": [
+        "HIGH",
+        "MEDIUM",
+        "LOW"
+      ]
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "PAGE",
+        "SITE",
+        "RESOURCE"
+      ]
+    },
+    "requiredFacts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "optionalFacts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "scoreFamily": {
+      "type": "string"
+    },
+    "references": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "fixTemplates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    }
+  }
+}

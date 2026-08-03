@@ -1,0 +1,17 @@
+# Implementation roadmap
+
+The work packages are an implementation order, not separate product versions.
+
+1. Foundation (completed): monorepo, contracts, PostgreSQL, Redis, artifact port and CI.
+2. Secure fetch (in progress): target policy and DNS/IP checks completed; pinned
+   transport, manual redirects, HTTP observations and TLS remain.
+3. Static rules: HTML observations, initial rules and typed evidence.
+4. Crawler: robots, sitemaps, bounded frontier, graph and trap prevention.
+5. Browser worker: isolated Playwright, DOM, network, console, storage and screenshot.
+6. Accessibility: axe adapter, manual review and deduplication.
+7. Lighthouse: pinned runs, raw artifacts and normalized audits.
+8. Consistency: stable fact index and cross-engine rules.
+9. Scoring and Fix Pack: explainable score, stack detection and fix dependencies.
+10. Report: Next.js UI, exports, sharing and compare.
+11. Hardening: security corpus, load, chaos, retention and observability.
+12. Release: golden corpus, documentation and acceptance.
