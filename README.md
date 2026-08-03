@@ -18,7 +18,9 @@ explainable scores and stack-specific fixes.
     infra/              local and deployment infrastructure
     fixtures/test-sites deterministic integration and golden test inputs
 
-The current implementation milestone is WP1 Foundation.
+WP1 Foundation and WP2 Secure Fetch are implemented. The API can accept,
+execute, inspect and cancel the asynchronous seed-fetch scan; WP3 Static Rules
+is the next implementation milestone.
 
 ## Prerequisites
 
@@ -46,6 +48,19 @@ Then start the API with the local profile:
 
     ./mvnw -pl apps/api spring-boot:run -Dspring-boot.run.profiles=local
 
+Create and inspect a scan:
+
+    curl -i -X POST http://localhost:8080/api/v1/scans \
+      -H 'Content-Type: application/json' \
+      -d '{"url":"https://example.com","profile":"QUICK"}'
+
+    curl http://localhost:8080/api/v1/scans/{scanId}
+
+Cancel a non-terminal scan using the token returned only by the create response:
+
+    curl -i -X DELETE http://localhost:8080/api/v1/scans/{scanId} \
+      -H 'X-Cancel-Token: {cancelToken}'
+
 Local-only service credentials are declared in infra/compose.yaml. Production secrets
 must come from the deployment environment.
 
@@ -54,6 +69,7 @@ must come from the deployment environment.
 - Target URL policy and redirect validation are implemented before any public fetch.
 - Browser automation always runs outside the API process.
 - Observations are raw immutable facts; findings are versioned rule conclusions.
-- PostgreSQL is the source of truth and Redis Streams carries idempotent work.
+- PostgreSQL is the source of truth and claims durable tasks with `SKIP LOCKED`;
+  Redis is reserved for progress notifications and ephemeral coordination.
 - Large artifacts are immutable and accessed through the ArtifactStore port.
 - Public reports redact secrets, tokens, cookies and sensitive URL values.

@@ -1,6 +1,9 @@
 spring:
   application:
     name: siteprobe-api
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
   jpa:
     hibernate:
       ddl-auto: validate

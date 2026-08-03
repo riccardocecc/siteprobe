@@ -4,7 +4,7 @@ public final class ScanSubmissionException extends RuntimeException {
 
 	private final String code;
 
-	ScanSubmissionException(String code, String message) {
+	public ScanSubmissionException(String code, String message) {
 		super(message);
 		this.code = code;
 	}

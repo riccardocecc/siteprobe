@@ -203,4 +203,20 @@ public class ScanEntity {
 	public String errorCode() {
 		return errorCode;
 	}
+
+	public String errorMessage() {
+		return errorMessage;
+	}
+
+	public ScanProfile profile() {
+		return profile;
+	}
+
+	public Instant createdAt() {
+		return createdAt;
+	}
+
+	public Instant completedAt() {
+		return completedAt;
+	}
 }
