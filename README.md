@@ -84,6 +84,10 @@ or the same service can be configured manually in the Render dashboard.
 See [the Render deployment guide](docs/deployment/render.md) for the exact fields,
 environment variables, Vercel CORS setting and artifact-persistence trade-off.
 
+The complete Next.js handoff, including request/response schemas, polling,
+cancellation, error handling and copy-ready TypeScript, is available in
+[the frontend integration guide](docs/frontend-nextjs-integration.md).
+
 ## Engineering constraints
 
 - Target URL policy and redirect validation are implemented before any public fetch.
