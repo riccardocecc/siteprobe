@@ -41,6 +41,9 @@ public class StaticHtmlParser {
 		Element html = document.selectFirst("html");
 		Element title = document.selectFirst("head > title");
 		Element body = document.body();
+		Element metaCsp = document.select("head meta[http-equiv]").stream()
+			.filter(element -> element.attr("http-equiv").equalsIgnoreCase("Content-Security-Policy"))
+			.findFirst().orElse(null);
 		String language = html == null ? null : normalized(html.attr("lang"));
 		List<String> canonicals = document.select("link[rel~=canonical]").stream()
 			.map(element -> normalized(element.attr("href")))
@@ -80,9 +83,8 @@ public class StaticHtmlParser {
 					.findFirst().map(element -> normalized(element.attr("content"))).orElse(null),
 				document.select("meta[name=viewport]").stream()
 					.findFirst().map(element -> normalized(element.attr("content"))).orElse(null),
-				document.select("meta[http-equiv]").stream()
-					.filter(element -> element.attr("http-equiv").equalsIgnoreCase("Content-Security-Policy"))
-					.findFirst().map(element -> normalized(element.attr("content"))).orElse(null),
+				metaCsp == null ? null : normalized(metaCsp.attr("content")),
+				evidence(metaCsp, "head > meta[http-equiv=Content-Security-Policy]"),
 				evidence(document.select("h1")),
 				evidence(document.select("img:not([alt])")),
 				evidence(document.select("img:not([width]), img:not([height])")),

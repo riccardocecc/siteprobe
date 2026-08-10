@@ -130,10 +130,18 @@ public class StaticRuleImplementations {
 	}
 
 	private RuleEvaluation cspMissing(RuleContext context) {
-		boolean present = context.header("Content-Security-Policy") != null || context.dom().metaCsp() != null;
-		return outcome(present, "An enforced Content Security Policy is present.",
-				"No enforced CSP header or meta policy was observed.",
-				header(context, "Content-Security-Policy", present));
+		boolean headerPresent = context.header("Content-Security-Policy") != null;
+		if (headerPresent) {
+			return RuleEvaluation.passed("An enforced Content Security Policy header is present.",
+					List.of(header(context, "Content-Security-Policy", true)));
+		}
+		if (context.dom().metaCsp() != null) {
+			return RuleEvaluation.passed("An enforced Content Security Policy meta policy is present.",
+					List.of(dom(context, context.dom().metaCspEvidence())));
+		}
+		return RuleEvaluation.failed("No enforced CSP header or meta policy was observed.", List.of(
+				header(context, "Content-Security-Policy", false),
+				dom(context, context.dom().metaCspEvidence())));
 	}
 
 	private RuleEvaluation mixedContent(RuleContext context) {

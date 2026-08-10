@@ -31,10 +31,11 @@ public record StaticDomObservation(
 		String h1TextSha256,
 		String contentSimHash,
 		List<String> fragmentHashes,
-		String metaRobots,
-		String viewport,
-		String metaCsp,
-		List<DomNodeEvidence> h1Evidence,
+			String metaRobots,
+			String viewport,
+			String metaCsp,
+			DomNodeEvidence metaCspEvidence,
+			List<DomNodeEvidence> h1Evidence,
 		List<DomNodeEvidence> imagesMissingAlt,
 		List<DomNodeEvidence> imagesMissingDimensions,
 		List<DomNodeEvidence> blockingHeadScripts,
@@ -57,6 +58,7 @@ public record StaticDomObservation(
 		imagesMissingDimensions = List.copyOf(imagesMissingDimensions);
 		blockingHeadScripts = List.copyOf(blockingHeadScripts);
 		mixedContent = List.copyOf(mixedContent);
+		Objects.requireNonNull(metaCspEvidence, "metaCspEvidence must not be null");
 		Objects.requireNonNull(htmlEvidence, "htmlEvidence must not be null");
 		Objects.requireNonNull(titleEvidence, "titleEvidence must not be null");
 		Objects.requireNonNull(bodyEvidence, "bodyEvidence must not be null");

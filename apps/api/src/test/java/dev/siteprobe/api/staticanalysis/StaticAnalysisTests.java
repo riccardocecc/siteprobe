@@ -100,6 +100,52 @@ class StaticAnalysisTests {
 			.containsExactly("html > body > img:nth-child(2)", "html > body > img:nth-child(3)");
 	}
 
+	@Test
+	void doesNotEvaluateDomRulesWhenTheResponseIsNotHtml() {
+		HttpExchangeObservation http = observation(
+				"not an HTML document",
+				List.of(new ObservedHttpHeader("Content-Type", "application/pdf", false)));
+		StaticDomObservation dom = parser.parse(http);
+		var target = new dev.siteprobe.api.targetsecurity.ValidatedTarget(
+				http.url(), http.url(), "example.com", List.of(ADDRESS), http.observedAt());
+		var fetch = new dev.siteprobe.api.httpfetch.SecureFetchResult(List.of(http), List.of(), target);
+
+		var findings = rules.evaluate(UUID.randomUUID(), "1.0.0", fetch, dom);
+
+		assertThat(findings).filteredOn(finding -> finding.ruleId().equals("infra.http.content-type-not-html"))
+			.singleElement().extracting(finding -> finding.classification())
+			.isEqualTo(Classification.WARNING);
+		assertThat(findings).filteredOn(finding -> finding.ruleId().equals("seo.title.missing"))
+			.singleElement().extracting(finding -> finding.classification())
+			.isEqualTo(Classification.NOT_APPLICABLE);
+		assertThat(findings).filteredOn(finding -> finding.ruleId().equals("a11y.image.alt-missing"))
+			.singleElement().extracting(finding -> finding.classification())
+			.isEqualTo(Classification.NOT_APPLICABLE);
+	}
+
+	@Test
+	void attributesMetaCspEvidenceToTheDomInsteadOfAnHttpHeader() {
+		HttpExchangeObservation http = observation("""
+				<html lang="it"><head><title>Pagina</title>
+				<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+				</head><body><h1>Titolo</h1></body></html>
+				""", List.of(new ObservedHttpHeader("Content-Type", "text/html", false)));
+		StaticDomObservation dom = parser.parse(http);
+		var target = new dev.siteprobe.api.targetsecurity.ValidatedTarget(
+				http.url(), http.url(), "example.com", List.of(ADDRESS), http.observedAt());
+		var fetch = new dev.siteprobe.api.httpfetch.SecureFetchResult(List.of(http), List.of(), target);
+
+		var finding = rules.evaluate(UUID.randomUUID(), "1.0.0", fetch, dom).stream()
+			.filter(candidate -> candidate.ruleId().equals("security.csp.missing"))
+			.findFirst().orElseThrow();
+
+		assertThat(finding.classification()).isEqualTo(Classification.PASSED);
+		assertThat(finding.evidence()).singleElement().satisfies(evidence -> {
+			assertThat(evidence.type().name()).isEqualTo("DOM_NODE");
+			assertThat(evidence.selector()).isEqualTo("html > head > meta");
+		});
+	}
+
 	private static HttpExchangeObservation observation(
 			String html, List<ObservedHttpHeader> headers) {
 		byte[] body = html.getBytes(StandardCharsets.UTF_8);

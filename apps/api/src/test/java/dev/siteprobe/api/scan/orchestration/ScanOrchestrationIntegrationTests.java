@@ -113,6 +113,14 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(count("finding_evidence")).isGreaterThanOrEqualTo(65);
 		assertThat(count("crawl_site_fact")).isEqualTo(38);
 		assertThat(transport.calls()).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT classification FROM finding
+				WHERE scan_id = ? AND rule_id = 'seo.sitemap.missing'
+				""", String.class, accepted.scanId().value())).isEqualTo("NOT_APPLICABLE");
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT classification FROM finding
+				WHERE scan_id = ? AND rule_id = 'crawl.duplicate.title'
+				""", String.class, accepted.scanId().value())).isEqualTo("NOT_APPLICABLE");
 
 		mockMvc.perform(get("/api/v1/scans/{scanId}/findings", accepted.scanId().value())
 				.param("category", "ACCESSIBILITY")
@@ -308,6 +316,90 @@ class ScanOrchestrationIntegrationTests {
 				WHERE finding.scan_id = ? AND finding.page_id IS NULL
 				  AND evidence.evidence_type = 'CRAWL_GRAPH'
 				""", Integer.class, accepted.scanId().value())).isEqualTo(38);
+	}
+
+	@Test
+	void doesNotTreatReciprocalNextAndPreviousLinksAsAPaginationLoop() {
+		transport.page("/", """
+				<html><body><a rel='next' href='/page-2'>Next</a></body></html>
+				""");
+		transport.page("/page-2", """
+				<html><body><a rel='prev' href='/'>Previous</a></body></html>
+				""");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT classification FROM finding
+				WHERE scan_id = ? AND rule_id = 'crawl.pagination.loop'
+				""", String.class, accepted.scanId().value())).isEqualTo("PASSED");
+	}
+
+	@Test
+	void keepsBrokenStatusForLinksToAnAlreadyFetchedTarget() {
+		transport.sitemap("/sitemap.xml", """
+				<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+				  <url><loc>https://example.com/bad</loc></url>
+				</urlset>
+				""");
+		transport.page("/", "<html><body><a href='/bad'>Bad</a><a href='/later'>Later</a></body></html>");
+		transport.response("/bad", 404, "text/html", "<html><body>Missing</body></html>");
+		transport.page("/later", "<html><body><a href='/bad'>Bad again</a></body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(3, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT COUNT(*) FROM link_edge
+				WHERE scan_id = ? AND normalized_target_key = 'https://example.com/bad'
+				  AND status = 'BROKEN'
+				""", Integer.class, accepted.scanId().value())).isEqualTo(2);
+	}
+
+	@Test
+	void reportsTheTotalAffectedCountWhenEvidenceExamplesAreCapped() {
+		StringBuilder links = new StringBuilder("<html><body>");
+		for (int index = 0; index < 12; index++) {
+			links.append("<a rel='nofollow' href='/private-").append(index).append("'>Private</a>");
+		}
+		links.append("</body></html>");
+		transport.page("/", links.toString());
+		AcceptedScan accepted = submissionService.submit("https://example.com/", config());
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT (evidence.data->>'affectedCount')::integer
+				FROM finding_evidence evidence
+				JOIN finding ON finding.id = evidence.finding_id
+				WHERE finding.scan_id = ? AND finding.rule_id = 'crawl.internal-link.nofollow'
+				""", Integer.class, accepted.scanId().value())).isEqualTo(12);
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT jsonb_array_length(evidence.data->'examples')
+				FROM finding_evidence evidence
+				JOIN finding ON finding.id = evidence.finding_id
+				WHERE finding.scan_id = ? AND finding.rule_id = 'crawl.internal-link.nofollow'
+				""", Integer.class, accepted.scanId().value())).isEqualTo(10);
+	}
+
+	@Test
+	void keepsDomRulesNotApplicableForANonHtmlSeed() {
+		transport.response("/", 200, "application/pdf", "%PDF-1.7");
+		AcceptedScan accepted = submissionService.submit("https://example.com/", config());
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT classification FROM finding
+				WHERE scan_id = ? AND rule_id = 'infra.http.content-type-not-html'
+				""", String.class, accepted.scanId().value())).isEqualTo("WARNING");
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT classification FROM finding
+				WHERE scan_id = ? AND rule_id = 'seo.title.missing'
+				""", String.class, accepted.scanId().value())).isEqualTo("NOT_APPLICABLE");
 	}
 
 	@Test

@@ -502,7 +502,7 @@
         ],
         "properties": {
           "findingId": { "type": "string", "format": "uuid" },
-          "pageId": { "type": "string", "format": "uuid" },
+          "pageId": { "type": ["string", "null"], "format": "uuid" },
           "ruleId": { "type": "string" },
           "ruleVersion": { "type": "string" },
           "rulesetVersion": { "type": "string" },
@@ -531,7 +531,10 @@
         "additionalProperties": false,
         "required": ["type", "observationId", "sourceUrl", "redacted", "data"],
         "properties": {
-          "type": { "type": "string", "enum": ["HTTP_EXCHANGE", "HTTP_HEADER", "DOM_NODE"] },
+          "type": {
+            "type": "string",
+            "enum": ["HTTP_EXCHANGE", "HTTP_HEADER", "DOM_NODE", "CRAWL_GRAPH", "ROBOTS", "SITEMAP"]
+          },
           "observationId": { "type": "string", "format": "uuid" },
           "sourceUrl": { "type": "string", "format": "uri" },
           "selector": { "type": ["string", "null"] },
