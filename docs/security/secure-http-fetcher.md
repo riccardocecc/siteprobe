@@ -66,6 +66,10 @@ the stable TLS_FAILURE transport error and no successful TLS observation.
 HTTP and TLS observations share scan ID, hop index, normalized URL and observation
 time, so persistence can retain their exchange-level relationship.
 
-## Remaining WP2 work
+## Orchestration integration
 
-- Add the asynchronous scan task that invokes the fetcher.
+The fetcher is invoked by the durable asynchronous seed-scan task. The task persists
+HTTP and TLS observations, stores oversized response bodies through the ArtifactStore,
+runs static analysis and retains partial evidence when a later redirect hop fails.
+Retry, lease recovery, cancellation and deadline handling are implemented by the scan
+orchestrator.

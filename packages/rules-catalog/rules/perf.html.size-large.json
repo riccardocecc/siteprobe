@@ -1,0 +1,5 @@
+{
+  "ruleId":"perf.html.size-large","version":"1.0.0","category":"PERFORMANCE","classification":"WARNING","defaultSeverity":"MEDIUM","defaultImpact":"MEDIUM","defaultEffort":"MEDIUM","scope":"PAGE",
+  "requiredFacts":["http.body"],"optionalFacts":[],"dependencies":[],"scoreFamily":"performance","references":["https://web.dev/articles/dom-size-and-interactivity"],"fixTemplates":[],
+  "titleSimple":"HTML document is large","descriptionSimple":"The captured HTML exceeds the static size threshold.","titleDeveloper":"Decompressed HTML exceeds 500 KB","descriptionDeveloper":"Large markup delays transfer, parsing, and rendering.","recommendation":"Reduce markup, embedded data, and unnecessary inline payloads."
+}

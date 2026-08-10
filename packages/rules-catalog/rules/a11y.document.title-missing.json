@@ -3,14 +3,19 @@
   "version": "1.0.0",
   "category": "ACCESSIBILITY",
   "classification": "ERROR",
-  "defaultSeverity": "MEDIUM",
+  "defaultSeverity": "HIGH",
   "defaultImpact": "HIGH",
   "defaultEffort": "LOW",
   "scope": "PAGE",
-  "requiredFacts": ["dom.document.title"],
+  "requiredFacts": ["dom.document"],
   "optionalFacts": [],
   "dependencies": [],
   "scoreFamily": "accessibility",
   "references": ["https://www.w3.org/WAI/WCAG22/Understanding/page-titled.html"],
-  "fixTemplates": []
+  "fixTemplates": [],
+  "titleSimple": "Document title is missing",
+  "descriptionSimple": "The page needs a descriptive title for navigation and orientation.",
+  "titleDeveloper": "The title element is absent or empty",
+  "descriptionDeveloper": "No non-empty title was extracted from the static document head.",
+  "recommendation": "Add a concise and unique title element inside head."
 }

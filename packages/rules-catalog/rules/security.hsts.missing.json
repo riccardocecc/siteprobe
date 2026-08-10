@@ -1,0 +1,5 @@
+{
+  "ruleId":"security.hsts.missing","version":"1.0.0","category":"SECURITY","classification":"WARNING","defaultSeverity":"HIGH","defaultImpact":"HIGH","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["http.headers"],"optionalFacts":[],"dependencies":[],"scoreFamily":"security","references":["https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security"],"fixTemplates":[],
+  "titleSimple":"HSTS is missing","descriptionSimple":"The HTTPS page does not enforce future HTTPS connections.","titleDeveloper":"Strict-Transport-Security header is absent","descriptionDeveloper":"The final HTTPS response contains no HSTS policy.","recommendation":"Add HSTS after confirming complete HTTPS coverage."
+}

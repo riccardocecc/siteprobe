@@ -7,10 +7,15 @@
   "defaultImpact": "MEDIUM",
   "defaultEffort": "LOW",
   "scope": "PAGE",
-  "requiredFacts": ["dom.heading.h1Count"],
+  "requiredFacts": ["dom.headings"],
   "optionalFacts": [],
   "dependencies": [],
   "scoreFamily": "accessibility",
   "references": ["https://www.w3.org/WAI/WCAG22/Understanding/headings-and-labels.html"],
-  "fixTemplates": []
+  "fixTemplates": [],
+  "titleSimple": "Primary heading is missing",
+  "descriptionSimple": "The page has no h1 heading identifying its main topic.",
+  "titleDeveloper": "No h1 element was found in the static DOM",
+  "descriptionDeveloper": "The document heading inventory contains zero h1 elements.",
+  "recommendation": "Add an h1 that identifies the page's primary topic."
 }

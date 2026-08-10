@@ -1,0 +1,5 @@
+{
+  "ruleId":"perf.image.dimensions-missing","version":"1.0.0","category":"PERFORMANCE","classification":"WARNING","defaultSeverity":"MEDIUM","defaultImpact":"MEDIUM","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.images"],"optionalFacts":[],"dependencies":[],"scoreFamily":"performance","references":["https://web.dev/articles/optimize-cls"],"fixTemplates":[],
+  "titleSimple":"Image dimensions are missing","descriptionSimple":"One or more images do not reserve layout space.","titleDeveloper":"Image lacks width or height attributes","descriptionDeveloper":"Static image markup cannot establish a stable aspect ratio from attributes.","recommendation":"Declare width and height or a stable CSS aspect-ratio."
+}

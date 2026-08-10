@@ -85,7 +85,7 @@ public final class ScanApiModels {
 			int failedPages) {
 	}
 
-	public record FindingListResponse(UUID scanId, int total, List<FindingResponse> items) {
+	public record FindingListResponse(UUID scanId, long total, int limit, int offset, List<FindingResponse> items) {
 	}
 
 	public record FindingResponse(
@@ -109,6 +109,8 @@ public final class ScanApiModels {
 			List<String> affectedUrls,
 			Instant firstObservedAt,
 			List<String> sourceEngines,
+			List<String> references,
+			List<String> fixTemplates,
 			List<FindingEvidenceResponse> evidence) {
 	}
 

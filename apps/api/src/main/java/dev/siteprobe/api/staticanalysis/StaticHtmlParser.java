@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.util.Locale;
+import java.util.List;
 import java.util.UUID;
 
 import org.jsoup.Jsoup;
@@ -37,10 +38,10 @@ public class StaticHtmlParser {
 		Element title = document.selectFirst("head > title");
 		Element body = document.body();
 		String language = html == null ? null : normalized(html.attr("lang"));
-		String canonical = document.select("link[rel~=canonical]").stream()
-			.findFirst()
+		List<String> canonicals = document.select("link[rel~=canonical]").stream()
 			.map(element -> normalized(element.attr("href")))
-			.orElse(null);
+			.filter(java.util.Objects::nonNull)
+			.toList();
 
 		return new StaticDomObservation(
 				UUID.randomUUID(),
@@ -62,10 +63,28 @@ public class StaticHtmlParser {
 					.findFirst()
 					.map(element -> normalized(element.attr("content")))
 					.orElse(null),
-				canonical,
+				canonicals,
+				document.select("meta[name=robots]").stream()
+					.findFirst().map(element -> normalized(element.attr("content"))).orElse(null),
+				document.select("meta[name=viewport]").stream()
+					.findFirst().map(element -> normalized(element.attr("content"))).orElse(null),
+				document.select("meta[http-equiv]").stream()
+					.filter(element -> element.attr("http-equiv").equalsIgnoreCase("Content-Security-Policy"))
+					.findFirst().map(element -> normalized(element.attr("content"))).orElse(null),
+				evidence(document.select("h1")),
+				evidence(document.select("img:not([alt])")),
+				evidence(document.select("img:not([width]), img:not([height])")),
+				evidence(document.select("head script[src]:not([async]):not([defer]):not([type=module])")),
+				evidence(document.select("[src^=http://], link[href^=http://], form[action^=http://]")),
 				evidence(html, "html"),
 				evidence(title, "head > title"),
 				evidence(body, "body"));
+	}
+
+	private static List<DomNodeEvidence> evidence(org.jsoup.select.Elements elements) {
+		return elements.stream().limit(20)
+			.map(element -> evidence(element, element.tagName()))
+			.toList();
 	}
 
 	private static DomNodeEvidence evidence(Element element, String fallbackSelector) {

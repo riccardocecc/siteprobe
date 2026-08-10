@@ -1,0 +1,5 @@
+{
+  "ruleId":"perf.script.blocking-head","version":"1.0.0","category":"PERFORMANCE","classification":"WARNING","defaultSeverity":"MEDIUM","defaultImpact":"MEDIUM","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.scripts"],"optionalFacts":[],"dependencies":[],"scoreFamily":"performance","references":["https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script"],"fixTemplates":[],
+  "titleSimple":"Blocking scripts are present in the head","descriptionSimple":"Classic head scripts can delay document parsing.","titleDeveloper":"Head script lacks async, defer, or module semantics","descriptionDeveloper":"The static DOM contains parser-blocking external scripts.","recommendation":"Use defer, async, modules, or move non-critical scripts."
+}

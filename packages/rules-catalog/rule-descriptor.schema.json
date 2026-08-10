@@ -18,7 +18,12 @@
     "dependencies",
     "scoreFamily",
     "references",
-    "fixTemplates"
+    "fixTemplates",
+    "titleSimple",
+    "descriptionSimple",
+    "titleDeveloper",
+    "descriptionDeveloper",
+    "recommendation"
   ],
   "properties": {
     "ruleId": {
@@ -125,6 +130,11 @@
         "type": "string"
       },
       "uniqueItems": true
-    }
+    },
+    "titleSimple": { "type": "string", "minLength": 1 },
+    "descriptionSimple": { "type": "string", "minLength": 1 },
+    "titleDeveloper": { "type": "string", "minLength": 1 },
+    "descriptionDeveloper": { "type": "string", "minLength": 1 },
+    "recommendation": { "type": "string", "minLength": 1 }
   }
 }

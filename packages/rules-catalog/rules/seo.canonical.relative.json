@@ -1,0 +1,5 @@
+{
+  "ruleId":"seo.canonical.relative","version":"1.0.0","category":"TECHNICAL_SEO","classification":"WARNING","defaultSeverity":"MEDIUM","defaultImpact":"MEDIUM","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.metadata"],"optionalFacts":[],"dependencies":["seo.canonical.missing"],"scoreFamily":"technical-seo","references":["https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls"],"fixTemplates":[],
+  "titleSimple":"Canonical URL is relative","descriptionSimple":"Relative canonicals are resolvable but less robust.","titleDeveloper":"Canonical href is not an absolute URI","descriptionDeveloper":"At least one canonical value lacks a scheme and host.","recommendation":"Use an absolute HTTP or HTTPS canonical URL."
+}

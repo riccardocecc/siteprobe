@@ -1,0 +1,5 @@
+{
+  "ruleId":"seo.title.missing","version":"1.0.0","category":"TECHNICAL_SEO","classification":"ERROR","defaultSeverity":"HIGH","defaultImpact":"HIGH","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.metadata"],"optionalFacts":[],"dependencies":[],"scoreFamily":"technical-seo","references":["https://developers.google.com/search/docs/appearance/title-link"],"fixTemplates":[],
+  "titleSimple":"SEO title is missing","descriptionSimple":"Search engines and users need a descriptive page title.","titleDeveloper":"No non-empty title was extracted","descriptionDeveloper":"The static document head lacks usable title metadata.","recommendation":"Add a unique and descriptive title element."
+}

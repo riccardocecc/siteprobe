@@ -1,0 +1,5 @@
+{
+  "ruleId":"a11y.heading.multiple-h1-review","version":"1.0.0","category":"ACCESSIBILITY","classification":"MANUAL_REVIEW","defaultSeverity":"LOW","defaultImpact":"LOW","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.headings"],"optionalFacts":[],"dependencies":[],"scoreFamily":"accessibility","references":["https://www.w3.org/WAI/WCAG22/Understanding/headings-and-labels.html"],"fixTemplates":[],
+  "titleSimple":"Multiple primary headings need review","descriptionSimple":"More than one h1 is not always wrong but the outline should be reviewed.","titleDeveloper":"Static DOM contains multiple h1 elements","descriptionDeveloper":"Automatic analysis cannot determine whether all primary headings are semantically justified.","recommendation":"Review the document outline and retain only justified primary headings."
+}

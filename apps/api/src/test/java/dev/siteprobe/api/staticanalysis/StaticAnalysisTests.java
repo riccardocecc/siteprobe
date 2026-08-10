@@ -13,19 +13,25 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import dev.siteprobe.api.observations.dom.StaticDomObservation;
 import dev.siteprobe.api.observations.http.HttpExchangeObservation;
 import dev.siteprobe.api.observations.http.ObservedHttpHeader;
 import dev.siteprobe.api.rules.Finding.Classification;
+import dev.siteprobe.api.rules.RuleCatalog;
+import dev.siteprobe.api.rules.StaticRuleImplementations;
 import dev.siteprobe.api.scan.domain.ScanId;
+import tools.jackson.databind.json.JsonMapper;
 
 class StaticAnalysisTests {
 
 	private static final InetAddress ADDRESS = address("93.184.216.34");
 
 	private final StaticHtmlParser parser = new StaticHtmlParser();
-	private final StaticRuleEngine rules = new StaticRuleEngine();
+	private final StaticRuleEngine rules = new StaticRuleEngine(
+			new RuleCatalog(new PathMatchingResourcePatternResolver(), JsonMapper.builder().build()),
+			new StaticRuleImplementations());
 
 	@Test
 	void parsesMalformedHtmlWithBaseUriAndRedactsSensitiveDomEvidence() {
@@ -48,19 +54,50 @@ class StaticAnalysisTests {
 	@Test
 	void evaluatesEveryInitialRuleAndKeepsPassedResults() {
 		HttpExchangeObservation http = observation("""
-				<!doctype html><html lang="it"><head><title>Pagina</title></head>
+				<!doctype html><html lang="it"><head><title>Pagina</title>
+				<meta name="description" content="Descrizione">
+				<meta name="viewport" content="width=device-width, initial-scale=1">
+				<link rel="canonical" href="https://example.com/path"></head>
 				<body><h1>Titolo</h1></body></html>
 				""", List.of(
 				new ObservedHttpHeader("Content-Type", "text/html", false),
-				new ObservedHttpHeader("Content-Security-Policy", "default-src 'self'", false)));
+				new ObservedHttpHeader("Content-Security-Policy", "default-src 'self'", false),
+				new ObservedHttpHeader("Strict-Transport-Security", "max-age=31536000", false),
+				new ObservedHttpHeader("X-Content-Type-Options", "nosniff", false),
+				new ObservedHttpHeader("Referrer-Policy", "strict-origin-when-cross-origin", false)));
 		StaticDomObservation dom = parser.parse(http);
 
-		var findings = rules.evaluate(UUID.randomUUID(), "1.0.0", http, dom);
+		var target = new dev.siteprobe.api.targetsecurity.ValidatedTarget(
+				http.url(), http.url(), "example.com", List.of(ADDRESS), http.observedAt());
+		var fetch = new dev.siteprobe.api.httpfetch.SecureFetchResult(List.of(http), List.of(), target);
+		var findings = rules.evaluate(UUID.randomUUID(), "1.0.0", fetch, dom);
 
-		assertThat(findings).hasSize(6);
+		assertThat(findings).hasSize(27);
 		assertThat(findings).allMatch(finding -> finding.classification() == Classification.PASSED);
-		assertThat(findings).extracting(finding -> finding.evidence().type().name())
+		assertThat(findings).flatExtracting(finding -> finding.evidence().stream()
+			.map(evidence -> evidence.type().name()).toList())
 			.contains("HTTP_EXCHANGE", "HTTP_HEADER", "DOM_NODE");
+	}
+
+	@Test
+	void keepsOrderedEvidenceForEveryAffectedDomNode() {
+		HttpExchangeObservation http = observation("""
+				<html lang="it"><head><title>Pagina</title></head><body><h1>Titolo</h1>
+				<img src="one.jpg"><img src="two.jpg"></body></html>
+				""", List.of(new ObservedHttpHeader("Content-Type", "text/html", false)));
+		StaticDomObservation dom = parser.parse(http);
+		var target = new dev.siteprobe.api.targetsecurity.ValidatedTarget(
+				http.url(), http.url(), "example.com", List.of(ADDRESS), http.observedAt());
+		var fetch = new dev.siteprobe.api.httpfetch.SecureFetchResult(List.of(http), List.of(), target);
+
+		var finding = rules.evaluate(UUID.randomUUID(), "1.0.0", fetch, dom).stream()
+			.filter(candidate -> candidate.ruleId().equals("a11y.image.alt-missing"))
+			.findFirst().orElseThrow();
+
+		assertThat(finding.classification()).isEqualTo(Classification.ERROR);
+		assertThat(finding.evidence()).hasSize(2);
+		assertThat(finding.evidence()).extracting(evidence -> evidence.selector())
+			.containsExactly("html > body > img:nth-child(2)", "html > body > img:nth-child(3)");
 	}
 
 	private static HttpExchangeObservation observation(

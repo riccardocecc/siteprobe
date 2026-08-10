@@ -1,0 +1,5 @@
+{
+  "ruleId":"seo.robots.noindex","version":"1.0.0","category":"TECHNICAL_SEO","classification":"WARNING","defaultSeverity":"MEDIUM","defaultImpact":"HIGH","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.metadata"],"optionalFacts":[],"dependencies":[],"scoreFamily":"technical-seo","references":["https://developers.google.com/search/docs/crawling-indexing/block-indexing"],"fixTemplates":[],
+  "titleSimple":"Page declares noindex","descriptionSimple":"Search engines are instructed not to index this page.","titleDeveloper":"Meta robots contains a noindex directive","descriptionDeveloper":"The static document includes index-prevention metadata.","recommendation":"Confirm that noindex is intentional or remove the directive."
+}

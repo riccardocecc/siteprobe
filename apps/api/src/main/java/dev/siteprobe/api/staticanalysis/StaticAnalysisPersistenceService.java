@@ -21,6 +21,7 @@ import tools.jackson.databind.ObjectMapper;
 public class StaticAnalysisPersistenceService {
 
 	private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() { };
+	private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() { };
 
 	private final JdbcTemplate jdbc;
 	private final ObjectMapper objectMapper;
@@ -48,7 +49,13 @@ public class StaticAnalysisPersistenceService {
 
 		Map<String, Object> facts = Map.of(
 				"metaDescriptionPresent", dom.metaDescription() != null,
-				"canonicalPresent", dom.canonicalUrl() != null);
+				"canonicalCount", dom.canonicalUrls().size(),
+				"metaRobots", dom.metaRobots() == null ? "" : dom.metaRobots(),
+				"viewport", dom.viewport() == null ? "" : dom.viewport(),
+				"missingAltCount", dom.imagesMissingAlt().size(),
+				"missingImageDimensionsCount", dom.imagesMissingDimensions().size(),
+				"blockingHeadScriptCount", dom.blockingHeadScripts().size(),
+				"mixedContentCount", dom.mixedContent().size());
 		jdbc.update("""
 				INSERT INTO dom_observation (
 				  id, scan_id, page_id, http_observation_id, kind, url, observed_at,
@@ -71,39 +78,54 @@ public class StaticAnalysisPersistenceService {
 				  id, scan_id, page_id, rule_id, rule_version, ruleset_version, category,
 				  classification, severity, confidence, impact, effort, status, fingerprint,
 				  title_simple, description_simple, title_developer, description_developer,
-				  recommendation, affected_url, first_observed_at, source_engines, created_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?)
+				  recommendation, affected_url, first_observed_at, source_engines, reference_urls,
+				  fix_templates, created_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?,
+				  CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), ?)
 				""", finding.findingId(), finding.scanId().value(), finding.pageId(), finding.ruleId(),
 				finding.ruleVersion(), finding.rulesetVersion(), finding.category().name(),
 				finding.classification().name(), finding.severity().name(), finding.confidence().name(),
 				finding.impact().name(), finding.effort().name(), finding.fingerprint(),
 				finding.titleSimple(), finding.descriptionSimple(), finding.titleDeveloper(),
 				finding.descriptionDeveloper(), finding.recommendation(), finding.affectedUrl(),
-				Timestamp.from(finding.firstObservedAt()), json(List.of("STATIC_RULE_ENGINE")), Timestamp.from(now));
+				Timestamp.from(finding.firstObservedAt()), json(List.of("STATIC_RULE_ENGINE")),
+				json(finding.references()), json(finding.fixTemplates()), Timestamp.from(now));
 
-		EvaluatedFinding.Evidence evidence = finding.evidence();
-		jdbc.update("""
-				INSERT INTO finding_evidence (
-				  id, finding_id, evidence_index, evidence_type, observation_id, source_url,
-				  selector, excerpt, redacted, data
-				) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))
-				""", UUID.randomUUID(), finding.findingId(), evidence.type().name(),
-				evidence.observationId(), evidence.sourceUrl(), evidence.selector(), evidence.excerpt(),
-				evidence.redacted(), json(evidence.data()));
+		for (int index = 0; index < finding.evidence().size(); index++) {
+			EvaluatedFinding.Evidence evidence = finding.evidence().get(index);
+			jdbc.update("""
+					INSERT INTO finding_evidence (
+					  id, finding_id, evidence_index, evidence_type, observation_id, source_url,
+					  selector, excerpt, redacted, data
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))
+					""", UUID.randomUUID(), finding.findingId(), index, evidence.type().name(),
+					evidence.observationId(), evidence.sourceUrl(), evidence.selector(), evidence.excerpt(),
+					evidence.redacted(), json(evidence.data()));
+		}
 	}
 
 	@Transactional(readOnly = true)
-	public List<FindingSnapshot> find(
-			ScanId scanId, String category, String classification, String severity) {
-		return jdbc.query("""
-				SELECT f.*, e.evidence_type, e.observation_id, e.source_url, e.selector,
-				       e.excerpt, e.redacted, e.data::text AS evidence_data
-				FROM finding f
-				JOIN finding_evidence e ON e.finding_id = f.id
-				WHERE f.scan_id = ?
-				ORDER BY f.category, f.rule_id, e.evidence_index
-				""", (resultSet, rowNumber) -> new FindingSnapshot(
-				resultSet.getObject("id", UUID.class),
+	public FindingPage find(
+			ScanId scanId, String category, String classification, String severity,
+			int limit, int offset) {
+		StringBuilder where = new StringBuilder(" WHERE scan_id = ?");
+		List<Object> arguments = new java.util.ArrayList<>();
+		arguments.add(scanId.value());
+		appendFilter(where, arguments, "category", category);
+		appendFilter(where, arguments, "classification", classification);
+		appendFilter(where, arguments, "severity", severity);
+		Long total = jdbc.queryForObject("SELECT COUNT(*) FROM finding" + where, Long.class, arguments.toArray());
+		List<Object> pageArguments = new java.util.ArrayList<>(arguments);
+		pageArguments.add(limit);
+		pageArguments.add(offset);
+		List<FindingSnapshot> items = jdbc.query("""
+				SELECT *, source_engines::text AS engines_json, reference_urls::text AS references_json,
+				       fix_templates::text AS fixes_json
+				FROM finding
+				""" + where + " ORDER BY category, rule_id LIMIT ? OFFSET ?", (resultSet, rowNumber) -> {
+			UUID findingId = resultSet.getObject("id", UUID.class);
+			return new FindingSnapshot(
+				findingId,
 				resultSet.getObject("scan_id", UUID.class),
 				resultSet.getObject("page_id", UUID.class),
 				resultSet.getString("rule_id"),
@@ -123,19 +145,33 @@ public class StaticAnalysisPersistenceService {
 				resultSet.getString("recommendation"),
 				List.of(resultSet.getString("affected_url")),
 				resultSet.getTimestamp("first_observed_at").toInstant(),
-				List.of("STATIC_RULE_ENGINE"),
-				new FindingSnapshot.EvidenceSnapshot(
-						resultSet.getString("evidence_type"),
-						resultSet.getObject("observation_id", UUID.class),
-						resultSet.getString("source_url"),
-						resultSet.getString("selector"),
-						resultSet.getString("excerpt"),
-						resultSet.getBoolean("redacted"),
-						map(resultSet.getString("evidence_data")))), scanId.value()).stream()
-			.filter(finding -> category == null || finding.category().equals(category))
-			.filter(finding -> classification == null || finding.classification().equals(classification))
-			.filter(finding -> severity == null || finding.severity().equals(severity))
-			.toList();
+				strings(resultSet.getString("engines_json")),
+				strings(resultSet.getString("references_json")),
+				strings(resultSet.getString("fixes_json")),
+				evidence(findingId));
+		}, pageArguments.toArray());
+		return new FindingPage(total == null ? 0 : total, items);
+	}
+
+	private List<FindingSnapshot.EvidenceSnapshot> evidence(UUID findingId) {
+		return jdbc.query("""
+				SELECT evidence_type, observation_id, source_url, selector, excerpt, redacted,
+				       data::text AS evidence_data
+				FROM finding_evidence WHERE finding_id = ? ORDER BY evidence_index
+				""", (resultSet, rowNumber) -> new FindingSnapshot.EvidenceSnapshot(
+				resultSet.getString("evidence_type"),
+				resultSet.getObject("observation_id", UUID.class),
+				resultSet.getString("source_url"), resultSet.getString("selector"),
+				resultSet.getString("excerpt"), resultSet.getBoolean("redacted"),
+				map(resultSet.getString("evidence_data"))), findingId);
+	}
+
+	private static void appendFilter(
+			StringBuilder where, List<Object> arguments, String column, String value) {
+		if (value != null) {
+			where.append(" AND ").append(column).append(" = ?");
+			arguments.add(value);
+		}
 	}
 
 	private String json(Object value) {
@@ -153,6 +189,15 @@ public class StaticAnalysisPersistenceService {
 		}
 		catch (JacksonException exception) {
 			throw new IllegalStateException("Finding evidence JSON could not be decoded.", exception);
+		}
+	}
+
+	private List<String> strings(String value) {
+		try {
+			return objectMapper.readValue(value, STRING_LIST_TYPE);
+		}
+		catch (JacksonException exception) {
+			throw new IllegalStateException("Finding string list JSON could not be decoded.", exception);
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package dev.siteprobe.api.rules;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -29,14 +30,18 @@ public record EvaluatedFinding(
 		String recommendation,
 		String affectedUrl,
 		Instant firstObservedAt,
-		Evidence evidence) {
+		List<String> references,
+		List<String> fixTemplates,
+		List<Evidence> evidence) {
 
 	public EvaluatedFinding {
 		Objects.requireNonNull(findingId);
 		Objects.requireNonNull(scanId);
 		Objects.requireNonNull(pageId);
 		Objects.requireNonNull(ruleId);
-		Objects.requireNonNull(evidence);
+		references = List.copyOf(references);
+		fixTemplates = List.copyOf(fixTemplates);
+		evidence = List.copyOf(evidence);
 	}
 
 	public enum Category {

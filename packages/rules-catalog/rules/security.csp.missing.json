@@ -3,14 +3,19 @@
   "version": "1.0.0",
   "category": "SECURITY",
   "classification": "WARNING",
-  "defaultSeverity": "MEDIUM",
+  "defaultSeverity": "HIGH",
   "defaultImpact": "HIGH",
   "defaultEffort": "MEDIUM",
   "scope": "PAGE",
-  "requiredFacts": ["http.headers.content-security-policy"],
+  "requiredFacts": ["http.headers", "dom.metadata"],
   "optionalFacts": [],
   "dependencies": [],
   "scoreFamily": "security",
   "references": ["https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP"],
-  "fixTemplates": []
+  "fixTemplates": [],
+  "titleSimple": "Content Security Policy is missing",
+  "descriptionSimple": "No enforced CSP was observed in the response or document.",
+  "titleDeveloper": "No enforced Content-Security-Policy was detected",
+  "descriptionDeveloper": "Neither an HTTP CSP header nor a CSP meta policy was captured.",
+  "recommendation": "Introduce CSP in report-only mode, then deploy an enforced restrictive policy."
 }

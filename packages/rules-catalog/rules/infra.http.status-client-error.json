@@ -1,0 +1,5 @@
+{
+  "ruleId":"infra.http.status-client-error","version":"1.0.0","category":"INFRASTRUCTURE","classification":"WARNING","defaultSeverity":"HIGH","defaultImpact":"HIGH","defaultEffort":"MEDIUM","scope":"PAGE",
+  "requiredFacts":["http.status"],"optionalFacts":[],"dependencies":[],"scoreFamily":"infrastructure","references":["https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status#client_error_responses"],"fixTemplates":[],
+  "titleSimple":"Page returns a client error","descriptionSimple":"The final page returns a 4xx response.","titleDeveloper":"Final response status is in the 4xx range","descriptionDeveloper":"The resolved page is unavailable to the client.","recommendation":"Correct the URL, authorization policy, or application routing."
+}

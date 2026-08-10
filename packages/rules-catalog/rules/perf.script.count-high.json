@@ -1,0 +1,5 @@
+{
+  "ruleId":"perf.script.count-high","version":"1.0.0","category":"PERFORMANCE","classification":"OPPORTUNITY","defaultSeverity":"LOW","defaultImpact":"LOW","defaultEffort":"MEDIUM","scope":"PAGE",
+  "requiredFacts":["dom.scripts"],"optionalFacts":[],"dependencies":[],"scoreFamily":"performance","references":["https://web.dev/learn/performance/understanding-the-critical-path"],"fixTemplates":[],
+  "titleSimple":"Page contains many scripts","descriptionSimple":"The static document contains more than the configured script threshold.","titleDeveloper":"Static script count exceeds 15","descriptionDeveloper":"A high number of script elements can increase network and execution overhead.","recommendation":"Consolidate bundles and remove unnecessary third-party scripts."
+}

@@ -1,0 +1,5 @@
+{
+  "ruleId":"security.referrer-policy.missing","version":"1.0.0","category":"SECURITY","classification":"OPPORTUNITY","defaultSeverity":"LOW","defaultImpact":"LOW","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["http.headers"],"optionalFacts":[],"dependencies":[],"scoreFamily":"security","references":["https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy"],"fixTemplates":[],
+  "titleSimple":"Referrer Policy is missing","descriptionSimple":"The page does not explicitly control referrer information.","titleDeveloper":"Referrer-Policy header is absent","descriptionDeveloper":"The response relies on browser defaults for referrer disclosure.","recommendation":"Set an explicit policy such as strict-origin-when-cross-origin."
+}

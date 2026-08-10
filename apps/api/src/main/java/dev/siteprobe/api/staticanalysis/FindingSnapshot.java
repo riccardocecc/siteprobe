@@ -27,7 +27,9 @@ public record FindingSnapshot(
 		List<String> affectedUrls,
 		Instant firstObservedAt,
 		List<String> sourceEngines,
-		EvidenceSnapshot evidence) {
+		List<String> references,
+		List<String> fixTemplates,
+		List<EvidenceSnapshot> evidence) {
 
 	public record EvidenceSnapshot(
 			String type,

@@ -126,7 +126,9 @@
         { "$ref": "#/components/parameters/ScanId" },
         { "name": "category", "in": "query", "schema": { "$ref": "#/components/schemas/FindingCategory" } },
         { "name": "classification", "in": "query", "schema": { "$ref": "#/components/schemas/FindingClassification" } },
-        { "name": "severity", "in": "query", "schema": { "$ref": "#/components/schemas/FindingSeverity" } }
+        { "name": "severity", "in": "query", "schema": { "$ref": "#/components/schemas/FindingSeverity" } },
+        { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
+        { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
       ],
       "get": {
         "operationId": "listScanFindings",
@@ -479,10 +481,12 @@
       "FindingListResponse": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["scanId", "total", "items"],
+        "required": ["scanId", "total", "limit", "offset", "items"],
         "properties": {
           "scanId": { "type": "string", "format": "uuid" },
           "total": { "type": "integer", "minimum": 0 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+          "offset": { "type": "integer", "minimum": 0 },
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/Finding" } }
         }
       },
@@ -493,7 +497,8 @@
           "findingId", "pageId", "ruleId", "ruleVersion", "rulesetVersion", "category",
           "classification", "severity", "confidence", "impact", "effort", "status",
           "titleSimple", "descriptionSimple", "titleDeveloper", "descriptionDeveloper",
-          "recommendation", "affectedUrls", "firstObservedAt", "sourceEngines", "evidence"
+          "recommendation", "affectedUrls", "firstObservedAt", "sourceEngines",
+          "references", "fixTemplates", "evidence"
         ],
         "properties": {
           "findingId": { "type": "string", "format": "uuid" },
@@ -516,6 +521,8 @@
           "affectedUrls": { "type": "array", "items": { "type": "string", "format": "uri" } },
           "firstObservedAt": { "type": "string", "format": "date-time" },
           "sourceEngines": { "type": "array", "items": { "type": "string" } },
+          "references": { "type": "array", "items": { "type": "string", "format": "uri" } },
+          "fixTemplates": { "type": "array", "items": { "type": "string" } },
           "evidence": { "type": "array", "items": { "$ref": "#/components/schemas/FindingEvidence" } }
         }
       },

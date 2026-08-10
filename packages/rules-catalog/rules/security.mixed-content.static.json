@@ -1,0 +1,5 @@
+{
+  "ruleId":"security.mixed-content.static","version":"1.0.0","category":"SECURITY","classification":"ERROR","defaultSeverity":"HIGH","defaultImpact":"HIGH","defaultEffort":"MEDIUM","scope":"PAGE",
+  "requiredFacts":["dom.resources"],"optionalFacts":[],"dependencies":[],"scoreFamily":"security","references":["https://developer.mozilla.org/en-US/docs/Web/Security/Mixed_content"],"fixTemplates":[],
+  "titleSimple":"Static mixed content was found","descriptionSimple":"An HTTPS page references one or more HTTP resources.","titleDeveloper":"Static DOM contains insecure resource URLs","descriptionDeveloper":"src, href, or form action attributes use the http scheme.","recommendation":"Update the affected resources and form actions to HTTPS."
+}

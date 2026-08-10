@@ -18,9 +18,9 @@ explainable scores and stack-specific fixes.
     infra/              local and deployment infrastructure
     fixtures/test-sites deterministic integration and golden test inputs
 
-WP1 Foundation and WP2 Secure Fetch are implemented. WP3 Static Rules is in
-progress: the asynchronous seed scan now parses and persists a static DOM
-observation, evaluates the initial rules and exposes typed findings.
+WP1 Foundation, WP2 Secure Fetch and WP3 Static Rules are implemented. The
+asynchronous seed scan parses and persists a static DOM observation, evaluates
+27 descriptor-driven rules and exposes redacted typed findings.
 
 ## Prerequisites
 
@@ -61,6 +61,8 @@ Create and inspect a scan:
 Findings can be filtered by `category`, `classification` and `severity`, for example:
 
     curl 'http://localhost:8080/api/v1/scans/{scanId}/findings?classification=ERROR'
+
+The endpoint also supports `limit` (1-200) and `offset` pagination.
 
 Cancel a non-terminal scan using the token returned only by the create response:
 

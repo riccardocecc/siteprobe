@@ -3,6 +3,7 @@ package dev.siteprobe.api.observations.dom;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.List;
 import java.util.UUID;
 
 import dev.siteprobe.api.observations.Observation;
@@ -26,7 +27,15 @@ public record StaticDomObservation(
 		int formCount,
 		int scriptCount,
 		String metaDescription,
-		String canonicalUrl,
+		List<String> canonicalUrls,
+		String metaRobots,
+		String viewport,
+		String metaCsp,
+		List<DomNodeEvidence> h1Evidence,
+		List<DomNodeEvidence> imagesMissingAlt,
+		List<DomNodeEvidence> imagesMissingDimensions,
+		List<DomNodeEvidence> blockingHeadScripts,
+		List<DomNodeEvidence> mixedContent,
 		DomNodeEvidence htmlEvidence,
 		DomNodeEvidence titleEvidence,
 		DomNodeEvidence bodyEvidence) implements Observation {
@@ -38,6 +47,12 @@ public record StaticDomObservation(
 		Objects.requireNonNull(url, "url must not be null");
 		Objects.requireNonNull(observedAt, "observedAt must not be null");
 		Objects.requireNonNull(documentSha256, "documentSha256 must not be null");
+		canonicalUrls = List.copyOf(canonicalUrls);
+		h1Evidence = List.copyOf(h1Evidence);
+		imagesMissingAlt = List.copyOf(imagesMissingAlt);
+		imagesMissingDimensions = List.copyOf(imagesMissingDimensions);
+		blockingHeadScripts = List.copyOf(blockingHeadScripts);
+		mixedContent = List.copyOf(mixedContent);
 		Objects.requireNonNull(htmlEvidence, "htmlEvidence must not be null");
 		Objects.requireNonNull(titleEvidence, "titleEvidence must not be null");
 		Objects.requireNonNull(bodyEvidence, "bodyEvidence must not be null");

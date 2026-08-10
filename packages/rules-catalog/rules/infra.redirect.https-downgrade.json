@@ -1,0 +1,5 @@
+{
+  "ruleId":"infra.redirect.https-downgrade","version":"1.0.0","category":"INFRASTRUCTURE","classification":"ERROR","defaultSeverity":"CRITICAL","defaultImpact":"HIGH","defaultEffort":"MEDIUM","scope":"PAGE",
+  "requiredFacts":["http.redirect-chain"],"optionalFacts":[],"dependencies":[],"scoreFamily":"infrastructure","references":["https://developer.mozilla.org/en-US/docs/Web/Security/Transport_Layer_Security"],"fixTemplates":[],
+  "titleSimple":"Redirect downgrades HTTPS","descriptionSimple":"A redirect sends the request from HTTPS to HTTP.","titleDeveloper":"HTTPS-to-HTTP transition found in redirect chain","descriptionDeveloper":"The captured redirect chain loses transport encryption.","recommendation":"Keep HTTPS throughout the complete redirect chain."
+}

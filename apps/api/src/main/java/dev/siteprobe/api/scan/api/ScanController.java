@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 
 import org.springframework.http.ResponseEntity;
@@ -76,30 +78,32 @@ public class ScanController {
 			@PathVariable UUID scanId,
 			@RequestParam(required = false) Category category,
 			@RequestParam(required = false) Classification classification,
-			@RequestParam(required = false) Severity severity) {
+			@RequestParam(required = false) Severity severity,
+			@RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit,
+			@RequestParam(defaultValue = "0") @Min(0) int offset) {
 		ScanId id = new ScanId(scanId);
 		queryService.get(id);
-		var findings = staticAnalysisPersistenceService.find(
+		var page = staticAnalysisPersistenceService.find(
 				id,
 				category == null ? null : category.name(),
 				classification == null ? null : classification.name(),
-				severity == null ? null : severity.name());
-		return new FindingListResponse(scanId, findings.size(), findings.stream()
+				severity == null ? null : severity.name(), limit, offset);
+		return new FindingListResponse(scanId, page.total(), limit, offset, page.items().stream()
 			.map(ScanController::response)
 			.toList());
 	}
 
 	private static FindingResponse response(FindingSnapshot finding) {
-		var evidence = finding.evidence();
 		return new FindingResponse(
 				finding.findingId(), finding.pageId(), finding.ruleId(), finding.ruleVersion(),
 				finding.rulesetVersion(), finding.category(), finding.classification(), finding.severity(),
 				finding.confidence(), finding.impact(), finding.effort(), finding.status(),
 				finding.titleSimple(), finding.descriptionSimple(), finding.titleDeveloper(),
 				finding.descriptionDeveloper(), finding.recommendation(), finding.affectedUrls(),
-				finding.firstObservedAt(), finding.sourceEngines(), List.of(new FindingEvidenceResponse(
+				finding.firstObservedAt(), finding.sourceEngines(), finding.references(), finding.fixTemplates(),
+				finding.evidence().stream().map(evidence -> new FindingEvidenceResponse(
 						evidence.type(), evidence.observationId(), evidence.sourceUrl(), evidence.selector(),
-						evidence.excerpt(), evidence.redacted(), evidence.data())));
+						evidence.excerpt(), evidence.redacted(), evidence.data())).toList());
 	}
 
 	@PostMapping

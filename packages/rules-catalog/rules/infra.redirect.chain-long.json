@@ -1,0 +1,5 @@
+{
+  "ruleId":"infra.redirect.chain-long","version":"1.0.0","category":"INFRASTRUCTURE","classification":"WARNING","defaultSeverity":"MEDIUM","defaultImpact":"MEDIUM","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["http.redirect-chain"],"optionalFacts":[],"dependencies":[],"scoreFamily":"infrastructure","references":["https://developer.mozilla.org/en-US/docs/Web/HTTP/Redirections"],"fixTemplates":[],
+  "titleSimple":"Redirect chain is long","descriptionSimple":"The page crosses more than two redirects.","titleDeveloper":"Seed fetch contains more than two redirect hops","descriptionDeveloper":"Long chains add latency and increase failure risk.","recommendation":"Link directly to the final canonical URL."
+}

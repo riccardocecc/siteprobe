@@ -2,15 +2,20 @@
   "ruleId": "infra.http.content-type-not-html",
   "version": "1.0.0",
   "category": "INFRASTRUCTURE",
-  "classification": "ERROR",
+  "classification": "WARNING",
   "defaultSeverity": "MEDIUM",
   "defaultImpact": "HIGH",
   "defaultEffort": "LOW",
   "scope": "PAGE",
-  "requiredFacts": ["http.headers.content-type"],
+  "requiredFacts": ["http.headers"],
   "optionalFacts": [],
   "dependencies": [],
   "scoreFamily": "infrastructure",
   "references": ["https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Type"],
-  "fixTemplates": []
+  "fixTemplates": [],
+  "titleSimple": "Response is not declared as HTML",
+  "descriptionSimple": "The seed page should return HTML or XHTML content.",
+  "titleDeveloper": "Final response Content-Type is not HTML",
+  "descriptionDeveloper": "Content-Type is missing or does not start with text/html or application/xhtml+xml.",
+  "recommendation": "Return the page with Content-Type: text/html and the correct charset."
 }

@@ -100,15 +100,18 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(count("http_observation")).isEqualTo(1);
 		assertThat(count("page")).isEqualTo(1);
 		assertThat(count("dom_observation")).isEqualTo(1);
-		assertThat(count("finding")).isEqualTo(6);
-		assertThat(count("finding_evidence")).isEqualTo(6);
+		assertThat(count("finding")).isEqualTo(27);
+		assertThat(count("finding_evidence")).isGreaterThanOrEqualTo(27);
 		assertThat(transport.calls()).isEqualTo(1);
 
 		mockMvc.perform(get("/api/v1/scans/{scanId}/findings", accepted.scanId().value())
-				.param("category", "ACCESSIBILITY"))
+				.param("category", "ACCESSIBILITY")
+				.param("limit", "2"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.scanId").value(accepted.scanId().toString()))
-			.andExpect(jsonPath("$.total").value(3))
+			.andExpect(jsonPath("$.total").value(6))
+			.andExpect(jsonPath("$.limit").value(2))
+			.andExpect(jsonPath("$.items.length()").value(2))
 			.andExpect(jsonPath("$.items[0].evidence[0].type").value("DOM_NODE"));
 	}
 

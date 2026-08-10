@@ -1,0 +1,5 @@
+{
+  "ruleId":"a11y.image.alt-missing","version":"1.0.0","category":"ACCESSIBILITY","classification":"ERROR","defaultSeverity":"HIGH","defaultImpact":"HIGH","defaultEffort":"MEDIUM","scope":"PAGE",
+  "requiredFacts":["dom.images"],"optionalFacts":[],"dependencies":[],"scoreFamily":"accessibility","references":["https://www.w3.org/WAI/WCAG22/Understanding/non-text-content.html"],"fixTemplates":[],
+  "titleSimple":"Image alternative text is missing","descriptionSimple":"One or more images have no alt attribute.","titleDeveloper":"Static img element lacks an alt attribute","descriptionDeveloper":"The image cannot expose a text alternative or explicit decorative intent.","recommendation":"Add meaningful alt text or alt=\"\" for decorative images."
+}

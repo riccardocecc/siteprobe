@@ -3,14 +3,19 @@
   "version": "1.0.0",
   "category": "ACCESSIBILITY",
   "classification": "ERROR",
-  "defaultSeverity": "MEDIUM",
+  "defaultSeverity": "HIGH",
   "defaultImpact": "HIGH",
   "defaultEffort": "LOW",
   "scope": "PAGE",
-  "requiredFacts": ["dom.document.language"],
+  "requiredFacts": ["dom.document"],
   "optionalFacts": [],
   "dependencies": [],
   "scoreFamily": "accessibility",
   "references": ["https://www.w3.org/WAI/WCAG22/Understanding/language-of-page.html"],
-  "fixTemplates": []
+  "fixTemplates": [],
+  "titleSimple": "Document language is missing",
+  "descriptionSimple": "Assistive technologies need the primary page language.",
+  "titleDeveloper": "The html element has no usable lang attribute",
+  "descriptionDeveloper": "The static DOM does not declare a non-empty document language.",
+  "recommendation": "Set a valid BCP 47 lang attribute on the html element."
 }

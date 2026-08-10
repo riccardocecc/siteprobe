@@ -1,0 +1,5 @@
+{
+  "ruleId":"seo.description.missing","version":"1.0.0","category":"TECHNICAL_SEO","classification":"WARNING","defaultSeverity":"MEDIUM","defaultImpact":"MEDIUM","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.metadata"],"optionalFacts":[],"dependencies":[],"scoreFamily":"technical-seo","references":["https://developers.google.com/search/docs/appearance/snippet"],"fixTemplates":[],
+  "titleSimple":"Meta description is missing","descriptionSimple":"The page does not provide a summary for search snippets.","titleDeveloper":"No non-empty meta description was extracted","descriptionDeveloper":"The document head lacks meta name=description content.","recommendation":"Add a useful, page-specific meta description."
+}

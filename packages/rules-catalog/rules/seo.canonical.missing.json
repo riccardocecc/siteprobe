@@ -1,0 +1,5 @@
+{
+  "ruleId":"seo.canonical.missing","version":"1.0.0","category":"TECHNICAL_SEO","classification":"WARNING","defaultSeverity":"MEDIUM","defaultImpact":"MEDIUM","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.metadata"],"optionalFacts":[],"dependencies":[],"scoreFamily":"technical-seo","references":["https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls"],"fixTemplates":[],
+  "titleSimple":"Canonical URL is missing","descriptionSimple":"The page does not declare its preferred canonical URL.","titleDeveloper":"No canonical link element was extracted","descriptionDeveloper":"The static head has no link rel=canonical.","recommendation":"Add one absolute canonical URL consistent with the final page."
+}

@@ -1,0 +1,5 @@
+{
+  "ruleId":"security.xcto.missing","version":"1.0.0","category":"SECURITY","classification":"WARNING","defaultSeverity":"MEDIUM","defaultImpact":"MEDIUM","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["http.headers"],"optionalFacts":[],"dependencies":[],"scoreFamily":"security","references":["https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Content-Type-Options"],"fixTemplates":[],
+  "titleSimple":"MIME sniffing protection is missing","descriptionSimple":"The response lacks X-Content-Type-Options.","titleDeveloper":"X-Content-Type-Options header is absent","descriptionDeveloper":"The browser is not instructed to use nosniff.","recommendation":"Set X-Content-Type-Options: nosniff."
+}

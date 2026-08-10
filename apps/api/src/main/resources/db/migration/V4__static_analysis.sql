@@ -67,6 +67,8 @@ CREATE TABLE finding (
     affected_url TEXT NOT NULL,
     first_observed_at TIMESTAMPTZ NOT NULL,
     source_engines JSONB NOT NULL,
+    reference_urls JSONB NOT NULL,
+    fix_templates JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT finding_category_check CHECK (category IN (
         'SECURITY', 'PERFORMANCE', 'ACCESSIBILITY', 'TECHNICAL_SEO',

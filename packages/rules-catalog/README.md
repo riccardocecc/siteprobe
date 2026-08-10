@@ -1,8 +1,13 @@
 # Rules catalog
 
-Versioned descriptors live under `rules/` and are validated with the shared
-contract suite. The first WP3 slice covers final HTTP status/content type, CSP,
-document language/title and primary-heading presence.
+Versioned descriptors live under `rules/`, are validated with the shared contract
+suite and are packaged into the API at build time. Startup fails on duplicate IDs,
+unknown dependencies, dependency cycles, or missing/orphaned implementations.
+
+The completed WP3 catalog contains 27 static HTTP, redirect, security, performance,
+accessibility and technical SEO rules. Descriptor metadata is the source of truth
+for classification, severity, impact, effort, user/developer copy, references and
+fix-template dependencies.
 
 Rule identifiers and descriptors live outside engine code. Each rule will carry:
 

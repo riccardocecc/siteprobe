@@ -1,0 +1,5 @@
+{
+  "ruleId":"infra.http.status-server-error","version":"1.0.0","category":"INFRASTRUCTURE","classification":"ERROR","defaultSeverity":"HIGH","defaultImpact":"HIGH","defaultEffort":"HIGH","scope":"PAGE",
+  "requiredFacts":["http.status"],"optionalFacts":[],"dependencies":[],"scoreFamily":"infrastructure","references":["https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status#server_error_responses"],"fixTemplates":[],
+  "titleSimple":"Page returns a server error","descriptionSimple":"The final page returns a 5xx response.","titleDeveloper":"Final response status is in the 5xx range","descriptionDeveloper":"The origin or upstream failed to serve the page.","recommendation":"Fix the server failure and add suitable operational monitoring."
+}

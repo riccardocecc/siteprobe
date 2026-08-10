@@ -1,0 +1,5 @@
+{
+  "ruleId":"seo.canonical.multiple","version":"1.0.0","category":"TECHNICAL_SEO","classification":"ERROR","defaultSeverity":"HIGH","defaultImpact":"HIGH","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.metadata"],"optionalFacts":[],"dependencies":["seo.canonical.missing"],"scoreFamily":"technical-seo","references":["https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls"],"fixTemplates":[],
+  "titleSimple":"Multiple canonical URLs are declared","descriptionSimple":"Conflicting canonical signals can prevent reliable consolidation.","titleDeveloper":"More than one canonical link was extracted","descriptionDeveloper":"The static head declares multiple rel=canonical links.","recommendation":"Retain one authoritative canonical URL."
+}

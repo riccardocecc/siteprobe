@@ -1,0 +1,5 @@
+{
+  "ruleId":"a11y.viewport.zoom-disabled","version":"1.0.0","category":"ACCESSIBILITY","classification":"ERROR","defaultSeverity":"HIGH","defaultImpact":"HIGH","defaultEffort":"LOW","scope":"PAGE",
+  "requiredFacts":["dom.viewport"],"optionalFacts":[],"dependencies":[],"scoreFamily":"accessibility","references":["https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html"],"fixTemplates":[],
+  "titleSimple":"Viewport disables user zoom","descriptionSimple":"Users must be able to magnify page content.","titleDeveloper":"Viewport contains user-scalable=no or maximum-scale=1","descriptionDeveloper":"The viewport metadata restricts browser zoom.","recommendation":"Remove restrictive zoom directives from the viewport meta tag."
+}

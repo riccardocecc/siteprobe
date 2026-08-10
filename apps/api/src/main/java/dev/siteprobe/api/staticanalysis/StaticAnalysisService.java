@@ -35,7 +35,7 @@ public class StaticAnalysisService {
 		UUID pageId = UUID.randomUUID();
 		StaticDomObservation dom = parser.parse(http);
 		List<EvaluatedFinding> findings = ruleEngine.evaluate(
-				pageId, properties.rulesetVersion(), http, dom);
+				pageId, properties.rulesetVersion(), result, dom);
 		persistence.persist(
 				pageId,
 				result.observations().getFirst().url().toString(),
