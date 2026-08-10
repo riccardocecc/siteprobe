@@ -150,10 +150,10 @@ public class ScanController {
 						snapshot.message()),
 				new ScanCoverage(
 						snapshot.discoveredUrls(),
+						snapshot.crawledPages(),
 						0,
 						0,
-						0,
-						0,
+						snapshot.skippedByRobots(),
 						snapshot.failedPages()),
 				reportUrl,
 				snapshot.createdAt(),

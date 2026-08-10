@@ -124,13 +124,13 @@ public class ScanEntity {
 		}
 	}
 
-	void markCompleted(String normalizedUrl, String targetHostHash, Instant now) {
+	void markCompleted(String normalizedUrl, String targetHostHash, boolean partial, Instant now) {
 		if (cancelRequestedAt != null || status == ScanStatus.CANCELLED) {
 			throw new ScanCancelledException(id);
 		}
 		this.normalizedUrl = normalizedUrl;
 		this.targetHostHash = targetHostHash;
-		status = ScanStatus.COMPLETED;
+		status = partial ? ScanStatus.PARTIAL : ScanStatus.COMPLETED;
 		completedAt = now;
 		errorCode = null;
 		errorMessage = null;
@@ -140,8 +140,17 @@ public class ScanEntity {
 		if (cancelRequestedAt != null || status == ScanStatus.CANCELLED) {
 			throw new ScanCancelledException(id);
 		}
-		if (status == ScanStatus.VALIDATING) {
+		if (status == ScanStatus.VALIDATING || status == ScanStatus.CRAWLING) {
 			status = ScanStatus.CONSOLIDATING;
+		}
+	}
+
+	void markCrawling() {
+		if (cancelRequestedAt != null || status == ScanStatus.CANCELLED) {
+			throw new ScanCancelledException(id);
+		}
+		if (status == ScanStatus.VALIDATING) {
+			status = ScanStatus.CRAWLING;
 		}
 	}
 
@@ -227,5 +236,17 @@ public class ScanEntity {
 
 	public Instant completedAt() {
 		return completedAt;
+	}
+
+	int maxPages() {
+		return ((Number) config.get("maxPages")).intValue();
+	}
+
+	int maxDepth() {
+		return ((Number) config.get("maxDepth")).intValue();
+	}
+
+	boolean includeSubdomains() {
+		return Boolean.TRUE.equals(config.get("includeSubdomains"));
 	}
 }

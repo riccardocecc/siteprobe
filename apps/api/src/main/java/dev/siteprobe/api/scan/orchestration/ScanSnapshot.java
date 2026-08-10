@@ -15,6 +15,8 @@ public record ScanSnapshot(
 		long completedTasks,
 		long plannedTasks,
 		int discoveredUrls,
+		int crawledPages,
+		int skippedByRobots,
 		int failedPages,
 		String message,
 		Instant createdAt,

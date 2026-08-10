@@ -37,15 +37,17 @@ public class StaticAnalysisPersistenceService {
 			String requestedUrl,
 			UUID httpObservationId,
 			StaticDomObservation dom,
-			List<EvaluatedFinding> findings) {
+			List<EvaluatedFinding> findings,
+			int depth,
+			String sourceType) {
 		Instant now = Instant.now();
 		jdbc.update("""
 				INSERT INTO page (
 				  id, scan_id, http_observation_id, requested_url, final_url, depth,
 				  source_type, status, created_at, completed_at
-				) VALUES (?, ?, ?, ?, ?, 0, 'SEED', 'COMPLETED', ?, ?)
+				) VALUES (?, ?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?)
 				""", pageId, dom.scanId().value(), httpObservationId, requestedUrl,
-				dom.url().toString(), Timestamp.from(now), Timestamp.from(now));
+				dom.url().toString(), depth, sourceType, Timestamp.from(now), Timestamp.from(now));
 
 		Map<String, Object> facts = Map.of(
 				"metaDescriptionPresent", dom.metaDescription() != null,

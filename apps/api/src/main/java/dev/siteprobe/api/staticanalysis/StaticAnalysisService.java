@@ -1,11 +1,10 @@
 package dev.siteprobe.api.staticanalysis;
 
 import java.util.List;
-import java.util.UUID;
-
 import org.springframework.stereotype.Service;
 
 import dev.siteprobe.api.configuration.SiteProbeProperties;
+import dev.siteprobe.api.crawl.CrawlResult.CrawledPage;
 import dev.siteprobe.api.httpfetch.SecureFetchResult;
 import dev.siteprobe.api.observations.dom.StaticDomObservation;
 import dev.siteprobe.api.observations.http.HttpExchangeObservation;
@@ -30,17 +29,19 @@ public class StaticAnalysisService {
 		this.properties = properties;
 	}
 
-	public void analyzeAndPersist(SecureFetchResult result) {
+	public void analyzeAndPersist(CrawledPage page) {
+		SecureFetchResult result = page.fetchResult();
 		HttpExchangeObservation http = result.finalObservation();
-		UUID pageId = UUID.randomUUID();
 		StaticDomObservation dom = parser.parse(http);
 		List<EvaluatedFinding> findings = ruleEngine.evaluate(
-				pageId, properties.rulesetVersion(), result, dom);
+				page.pageId(), properties.rulesetVersion(), result, dom);
 		persistence.persist(
-				pageId,
-				result.observations().getFirst().url().toString(),
+				page.pageId(),
+				page.requestedUrl(),
 				http.observationId(),
 				dom,
-				findings);
+				findings,
+				page.depth(),
+				page.sourceType().name());
 	}
 }

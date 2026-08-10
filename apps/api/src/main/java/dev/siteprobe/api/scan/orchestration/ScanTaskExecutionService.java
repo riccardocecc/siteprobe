@@ -10,8 +10,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.siteprobe.api.configuration.WorkerProperties;
+import dev.siteprobe.api.crawl.CrawlPersistenceService;
+import dev.siteprobe.api.crawl.CrawlPlan;
+import dev.siteprobe.api.crawl.CrawlResult;
 import dev.siteprobe.api.evidence.persistence.FetchEvidencePersistenceService;
-import dev.siteprobe.api.httpfetch.SecureFetchResult;
 import dev.siteprobe.api.staticanalysis.StaticAnalysisService;
 
 @Service
@@ -21,6 +23,7 @@ public class ScanTaskExecutionService {
 	private final ScanTaskJpaRepository taskRepository;
 	private final FetchEvidencePersistenceService evidencePersistenceService;
 	private final StaticAnalysisService staticAnalysisService;
+	private final CrawlPersistenceService crawlPersistenceService;
 	private final WorkerProperties properties;
 	private final Clock clock;
 
@@ -30,8 +33,9 @@ public class ScanTaskExecutionService {
 			ScanTaskJpaRepository taskRepository,
 			FetchEvidencePersistenceService evidencePersistenceService,
 			StaticAnalysisService staticAnalysisService,
+			CrawlPersistenceService crawlPersistenceService,
 			WorkerProperties properties) {
-		this(scanRepository, taskRepository, evidencePersistenceService, staticAnalysisService,
+		this(scanRepository, taskRepository, evidencePersistenceService, staticAnalysisService, crawlPersistenceService,
 				properties, Clock.systemUTC());
 	}
 
@@ -40,12 +44,14 @@ public class ScanTaskExecutionService {
 			ScanTaskJpaRepository taskRepository,
 			FetchEvidencePersistenceService evidencePersistenceService,
 			StaticAnalysisService staticAnalysisService,
+			CrawlPersistenceService crawlPersistenceService,
 			WorkerProperties properties,
 			Clock clock) {
 		this.scanRepository = scanRepository;
 		this.taskRepository = taskRepository;
 		this.evidencePersistenceService = evidencePersistenceService;
 		this.staticAnalysisService = staticAnalysisService;
+		this.crawlPersistenceService = crawlPersistenceService;
 		this.properties = properties;
 		this.clock = clock;
 	}
@@ -60,7 +66,7 @@ public class ScanTaskExecutionService {
 	}
 
 	@Transactional
-	public String start(UUID taskId) {
+	public CrawlPlan start(UUID taskId) {
 		ScanTaskEntity task = task(taskId);
 		ScanEntity scan = scan(task);
 		Instant now = clock.instant();
@@ -74,11 +80,21 @@ public class ScanTaskExecutionService {
 			throw new IllegalStateException("Task " + taskId + " is not RUNNING.");
 		}
 		scan.markValidating(now);
-		return scan.requestedUrl();
+		return new CrawlPlan(
+				scan.requestedUrl(), scan.maxPages(), scan.maxDepth(), scan.includeSubdomains());
 	}
 
 	@Transactional
-	public void completeSuccess(UUID taskId, SecureFetchResult result) {
+	public void beginCrawling(UUID taskId) {
+		ScanTaskEntity task = task(taskId);
+		if (task.status() != ScanTaskStatus.RUNNING) {
+			throw new IllegalStateException("Task " + taskId + " is not RUNNING.");
+		}
+		scan(task).markCrawling();
+	}
+
+	@Transactional
+	public void completeSuccess(UUID taskId, CrawlResult result) {
 		ScanTaskEntity task = task(taskId);
 		ScanEntity scan = scan(task);
 		Instant now = clock.instant();
@@ -91,11 +107,19 @@ public class ScanTaskExecutionService {
 		if (task.status() != ScanTaskStatus.RUNNING) {
 			throw new IllegalStateException("Task " + taskId + " is not RUNNING.");
 		}
-		evidencePersistenceService.persist(result);
-		staticAnalysisService.analyzeAndPersist(result);
+		for (CrawlResult.CrawledPage page : result.pages()) {
+			evidencePersistenceService.persist(page.fetchResult());
+			staticAnalysisService.analyzeAndPersist(page);
+		}
+		for (CrawlResult.PartialFetchEvidence partial : result.partialEvidence()) {
+			evidencePersistenceService.persistPartial(
+					partial.httpObservations(), partial.tlsObservations());
+		}
+		crawlPersistenceService.persist(task.scanId(), result);
 		scan.markCompleted(
-				result.finalTarget().normalizedUri().toString(),
-				ScanSubmissionService.sha256(result.finalTarget().asciiHost()),
+				result.seedFetch().finalTarget().normalizedUri().toString(),
+				ScanSubmissionService.sha256(result.seedFetch().finalTarget().asciiHost()),
+				result.failedPages() > 0,
 				now);
 		task.succeed(now);
 	}

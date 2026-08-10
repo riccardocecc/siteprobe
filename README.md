@@ -20,7 +20,9 @@ explainable scores and stack-specific fixes.
 
 WP1 Foundation, WP2 Secure Fetch and WP3 Static Rules are implemented. The
 asynchronous seed scan parses and persists a static DOM observation, evaluates
-27 descriptor-driven rules and exposes redacted typed findings.
+27 descriptor-driven rules and exposes redacted typed findings. WP4 Crawler is in
+progress: custom and standard scans can now traverse internal links with bounded
+BFS, URL/depth/page deduplication and a persisted link graph.
 
 ## Prerequisites
 

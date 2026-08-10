@@ -39,13 +39,8 @@ public final class TargetUrlPolicy {
 	}
 
 	public ValidatedTarget validate(String rawUrl) {
-		URI requestedUri = parse(rawUrl);
-		String scheme = normalizeScheme(requestedUri);
-		Authority authority = extractAuthority(requestedUri);
-		String asciiHost = normalizeHost(authority.host());
-		int normalizedPort = normalizePort(scheme, authority.port());
-		URI normalizedUri = normalizeUri(requestedUri, scheme, asciiHost, normalizedPort);
-		List<InetAddress> addresses = resolve(asciiHost);
+		NormalizedTarget target = normalize(rawUrl);
+		List<InetAddress> addresses = resolve(target.asciiHost());
 
 		if (addresses.stream().anyMatch(address -> !IpAddressPolicy.isPublic(address))) {
 			throw new TargetPolicyException(
@@ -54,11 +49,29 @@ public final class TargetUrlPolicy {
 		}
 
 		return new ValidatedTarget(
-				requestedUri,
-				normalizedUri,
-				asciiHost,
+				target.requestedUri(),
+				target.normalizedUri(),
+				target.asciiHost(),
 				addresses,
 				clock.instant());
+	}
+
+	/**
+	 * Applies the same syntactic URL policy used before a fetch without resolving
+	 * DNS. The returned URI is suitable as a conservative crawl identity key.
+	 */
+	public URI normalizeForIdentity(String rawUrl) {
+		return normalize(rawUrl).normalizedUri();
+	}
+
+	private NormalizedTarget normalize(String rawUrl) {
+		URI requestedUri = parse(rawUrl);
+		String scheme = normalizeScheme(requestedUri);
+		Authority authority = extractAuthority(requestedUri);
+		String asciiHost = normalizeHost(authority.host());
+		int normalizedPort = normalizePort(scheme, authority.port());
+		URI normalizedUri = normalizeUri(requestedUri, scheme, asciiHost, normalizedPort);
+		return new NormalizedTarget(requestedUri, normalizedUri, asciiHost);
 	}
 
 	/**
@@ -326,5 +339,8 @@ public final class TargetUrlPolicy {
 	}
 
 	private record Authority(String host, int port) {
+	}
+
+	private record NormalizedTarget(URI requestedUri, URI normalizedUri, String asciiHost) {
 	}
 }

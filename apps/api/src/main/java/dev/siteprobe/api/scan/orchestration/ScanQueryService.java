@@ -2,6 +2,7 @@ package dev.siteprobe.api.scan.orchestration;
 
 import java.util.EnumSet;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,12 +19,15 @@ public class ScanQueryService {
 
 	private final ScanJpaRepository scanRepository;
 	private final ScanTaskJpaRepository taskRepository;
+	private final JdbcTemplate jdbc;
 
 	public ScanQueryService(
 			ScanJpaRepository scanRepository,
-			ScanTaskJpaRepository taskRepository) {
+			ScanTaskJpaRepository taskRepository,
+			JdbcTemplate jdbc) {
 		this.scanRepository = scanRepository;
 		this.taskRepository = taskRepository;
+		this.jdbc = jdbc;
 	}
 
 	@Transactional(readOnly = true)
@@ -34,6 +38,16 @@ public class ScanQueryService {
 		long completedTasks = taskRepository.countByScanIdAndStatusIn(
 				scanId.value(),
 				TERMINAL_TASK_STATUSES);
+		Coverage coverage = jdbc.queryForObject("""
+				SELECT
+				  (SELECT COUNT(*) FROM crawl_url WHERE scan_id = ?) AS discovered_urls,
+				  (SELECT COUNT(*) FROM page WHERE scan_id = ? AND status = 'COMPLETED') AS crawled_pages,
+				  (SELECT COUNT(*) FROM crawl_url WHERE scan_id = ? AND status = 'FAILED') AS failed_pages
+				""", (resultSet, rowNumber) -> new Coverage(
+					resultSet.getInt("discovered_urls"),
+					resultSet.getInt("crawled_pages"),
+					resultSet.getInt("failed_pages")),
+				scanId.value(), scanId.value(), scanId.value());
 		return new ScanSnapshot(
 				scan.scanId(),
 				scan.status(),
@@ -42,8 +56,10 @@ public class ScanQueryService {
 				scan.profile(),
 				completedTasks,
 				plannedTasks,
-				scan.normalizedUrl() == null ? 0 : 1,
-				scan.status() == ScanStatus.FAILED ? 1 : 0,
+				coverage.discoveredUrls(),
+				coverage.crawledPages(),
+				0,
+				coverage.failedPages() + (scan.status() == ScanStatus.FAILED ? 1 : 0),
 				message(scan),
 				scan.createdAt(),
 				scan.completedAt());
@@ -56,8 +72,11 @@ public class ScanQueryService {
 		return switch (scan.status()) {
 			case QUEUED -> "Waiting for an available worker.";
 			case VALIDATING -> "Validating and fetching the seed URL.";
+			case DISCOVERING -> "Discovering crawl targets.";
+			case CRAWLING -> "Fetching and analyzing pages within the crawl budget.";
 			case CONSOLIDATING -> "Parsing static HTML and evaluating rules.";
 			case COMPLETED -> "The scan completed successfully.";
+			case PARTIAL -> "The scan completed with one or more page failures.";
 			case CANCELLED -> "The scan was cancelled.";
 			default -> null;
 		};
@@ -65,5 +84,8 @@ public class ScanQueryService {
 
 	private static String truncate(String value) {
 		return value.length() <= 240 ? value : value.substring(0, 240);
+	}
+
+	private record Coverage(int discoveredUrls, int crawledPages, int failedPages) {
 	}
 }

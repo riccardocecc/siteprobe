@@ -9,6 +9,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import dev.siteprobe.api.crawl.CrawlPlan;
+import dev.siteprobe.api.crawl.CrawlResult;
+import dev.siteprobe.api.crawl.SiteCrawler;
 import dev.siteprobe.api.evidence.persistence.FetchEvidencePersistenceService;
 import dev.siteprobe.api.httpfetch.SecureFetchException;
 import dev.siteprobe.api.httpfetch.SecureFetchResult;
@@ -24,6 +27,7 @@ public class SeedFetchWorker {
 	private final ScanTaskClaimService claimService;
 	private final ScanTaskExecutionService executionService;
 	private final SecureHttpFetcher fetcher;
+	private final SiteCrawler crawler;
 	private final FetchEvidencePersistenceService evidencePersistenceService;
 	private final ScanTaskFailureClassifier failureClassifier;
 
@@ -31,11 +35,13 @@ public class SeedFetchWorker {
 			ScanTaskClaimService claimService,
 			ScanTaskExecutionService executionService,
 			SecureHttpFetcher fetcher,
+			SiteCrawler crawler,
 			FetchEvidencePersistenceService evidencePersistenceService,
 			ScanTaskFailureClassifier failureClassifier) {
 		this.claimService = claimService;
 		this.executionService = executionService;
 		this.fetcher = fetcher;
+		this.crawler = crawler;
 		this.evidencePersistenceService = evidencePersistenceService;
 		this.failureClassifier = failureClassifier;
 	}
@@ -61,8 +67,10 @@ public class SeedFetchWorker {
 		}
 
 		try {
-			String requestedUrl = executionService.start(task.taskId());
-			SecureFetchResult result = fetcher.fetch(task.scanId(), requestedUrl);
+			CrawlPlan plan = executionService.start(task.taskId());
+			SecureFetchResult seedFetch = fetcher.fetch(task.scanId(), plan.requestedUrl());
+			executionService.beginCrawling(task.taskId());
+			CrawlResult result = crawler.crawl(task.scanId(), plan, seedFetch);
 			executionService.beginConsolidation(task.taskId());
 			executionService.completeSuccess(task.taskId(), result);
 		}

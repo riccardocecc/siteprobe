@@ -10,7 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -113,6 +117,112 @@ class ScanOrchestrationIntegrationTests {
 			.andExpect(jsonPath("$.limit").value(2))
 			.andExpect(jsonPath("$.items.length()").value(2))
 			.andExpect(jsonPath("$.items[0].evidence[0].type").value("DOM_NODE"));
+	}
+
+	@Test
+	void crawlsInternalPagesBreadthFirstWithinPageAndDepthBudgets() throws Exception {
+		transport.page("/", """
+				<html><body>
+				<a href="/a">A</a>
+				<a href="/a#section">A fragment</a>
+				<a href="/b">B</a>
+				<a href="https://outside.example/page">External</a>
+				<a href="mailto:hello@example.com">Email</a>
+				</body></html>
+				""");
+		transport.page("/a", "<html><body><a href='/deep'>Deep</a></body></html>");
+		transport.page("/b", "<html><body>B</body></html>");
+
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(count("page")).isEqualTo(2);
+		assertThat(count("dom_observation")).isEqualTo(2);
+		assertThat(count("finding")).isEqualTo(54);
+		assertThat(count("crawl_url")).isEqualTo(4);
+		assertThat(count("link_edge")).isEqualTo(6);
+		assertThat(transport.calls()).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE status = 'FETCHED'", Integer.class)).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE status = 'SKIPPED_BUDGET'", Integer.class)).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE status = 'SKIPPED_DEPTH'", Integer.class)).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM link_edge WHERE status = 'RESOLVED'", Integer.class)).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM link_edge WHERE status = 'SKIPPED_SCOPE'", Integer.class)).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM link_edge WHERE status = 'INVALID'", Integer.class)).isEqualTo(1);
+
+		mockMvc.perform(get("/api/v1/scans/{scanId}", accepted.scanId().value()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.coverage.discoveredUrls").value(4))
+			.andExpect(jsonPath("$.coverage.crawledPages").value(2))
+			.andExpect(jsonPath("$.coverage.failedPages").value(0));
+	}
+
+	@Test
+	void keepsUsefulSeedResultsAndMarksPartialWhenAChildPageFails() throws Exception {
+		transport.page("/", "<html><body><a href='/broken'>Broken</a></body></html>");
+		transport.failPath("/broken");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("PARTIAL");
+		assertThat(count("page")).isEqualTo(1);
+		assertThat(count("finding")).isEqualTo(27);
+		assertThat(count("crawl_url")).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE status = 'FAILED'", Integer.class)).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM link_edge WHERE status = 'FAILED'", Integer.class)).isEqualTo(1);
+
+		mockMvc.perform(get("/api/v1/scans/{scanId}", accepted.scanId().value()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.status").value("PARTIAL"))
+			.andExpect(jsonPath("$.coverage.discoveredUrls").value(2))
+			.andExpect(jsonPath("$.coverage.crawledPages").value(1))
+			.andExpect(jsonPath("$.coverage.failedPages").value(1));
+	}
+
+	@Test
+	void deduplicatesLinksToTheFinalUrlOfARedirect() {
+		transport.redirect("/start", "https://www.example.com/");
+		transport.page("/", """
+				<html><body>
+				<a href='https://www.example.com/'>Home</a>
+				<a href='/child'>Child</a>
+				</body></html>
+				""");
+		transport.page("/child", "<html><body>Child</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/start", crawlConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(value("SELECT normalized_url FROM scan WHERE id = ?", accepted))
+			.isEqualTo("https://www.example.com/");
+		assertThat(count("page")).isEqualTo(2);
+		assertThat(count("crawl_url")).isEqualTo(2);
+		assertThat(count("link_edge")).isEqualTo(2);
+		assertThat(transport.calls()).isEqualTo(3);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE normalized_key = 'https://www.example.com/'",
+				Integer.class)).isZero();
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT COUNT(*)
+				FROM link_edge edge
+				JOIN crawl_url seed ON seed.page_id = edge.resolved_page_id
+				WHERE edge.normalized_target_key = 'https://www.example.com/'
+				  AND seed.source_type = 'SEED'
+				""", Integer.class)).isEqualTo(1);
 	}
 
 	@Test
@@ -234,6 +344,19 @@ class ScanOrchestrationIntegrationTests {
 				Viewport.DESKTOP);
 	}
 
+	private static ScanConfig crawlConfig(int maxPages, int maxDepth) {
+		return new ScanConfig(
+				ScanProfile.CUSTOM,
+				maxPages,
+				maxDepth,
+				true,
+				false,
+				0,
+				0,
+				"it-IT",
+				Viewport.DESKTOP);
+	}
+
 	private static InetAddress address(String value) {
 		try {
 			return InetAddress.getByName(value);
@@ -264,6 +387,9 @@ class ScanOrchestrationIntegrationTests {
 		private final AtomicInteger calls = new AtomicInteger();
 		private final AtomicInteger failuresRemaining = new AtomicInteger();
 		private final AtomicBoolean redirectToPrivateTarget = new AtomicBoolean();
+		private final Map<String, String> pages = new HashMap<>();
+		private final Map<String, String> redirects = new HashMap<>();
+		private final Set<String> failingPaths = new HashSet<>();
 
 		@Override
 		public HttpTransportResponse execute(ValidatedTarget target) {
@@ -276,6 +402,15 @@ class ScanOrchestrationIntegrationTests {
 			if (redirectToPrivateTarget.getAndSet(false)) {
 				return response(target, 302, List.of(new TransportHeader("Location", "http://127.0.0.1/")));
 			}
+			String redirect = redirects.get(target.normalizedUri().getPath());
+			if (redirect != null) {
+				return response(target, 302, List.of(new TransportHeader("Location", redirect)));
+			}
+			if (failingPaths.contains(target.normalizedUri().getPath())) {
+				throw new HttpTransportException(
+						HttpTransportErrorCode.CONNECTION_FAILED,
+						"The test page could not be reached.");
+			}
 			return response(target, 200, List.of(new TransportHeader("Content-Type", "text/html")));
 		}
 
@@ -283,7 +418,8 @@ class ScanOrchestrationIntegrationTests {
 				ValidatedTarget target,
 				int status,
 				List<TransportHeader> headers) {
-			byte[] body = "<html>ok</html>".getBytes(StandardCharsets.UTF_8);
+			byte[] body = pages.getOrDefault(target.normalizedUri().getPath(), "<html>ok</html>")
+				.getBytes(StandardCharsets.UTF_8);
 			return new HttpTransportResponse(
 					status,
 					status == 200 ? "OK" : "Found",
@@ -307,6 +443,18 @@ class ScanOrchestrationIntegrationTests {
 			redirectToPrivateTarget.set(true);
 		}
 
+		void page(String path, String body) {
+			pages.put(path, body);
+		}
+
+		void redirect(String path, String target) {
+			redirects.put(path, target);
+		}
+
+		void failPath(String path) {
+			failingPaths.add(path);
+		}
+
 		int calls() {
 			return calls.get();
 		}
@@ -315,6 +463,9 @@ class ScanOrchestrationIntegrationTests {
 			calls.set(0);
 			failuresRemaining.set(0);
 			redirectToPrivateTarget.set(false);
+			pages.clear();
+			redirects.clear();
+			failingPaths.clear();
 		}
 	}
 }

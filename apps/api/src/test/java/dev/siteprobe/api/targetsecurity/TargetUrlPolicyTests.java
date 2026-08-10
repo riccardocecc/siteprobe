@@ -39,6 +39,21 @@ class TargetUrlPolicyTests {
 	}
 
 	@Test
+	void normalizesCrawlIdentityWithoutResolvingDns() {
+		AtomicInteger resolutions = new AtomicInteger();
+		TargetUrlPolicy policy = policy(host -> {
+			resolutions.incrementAndGet();
+			throw new AssertionError("Identity normalization must not resolve DNS.");
+		});
+
+		var normalized = policy.normalizeForIdentity(
+				"HTTPS://Example.COM.:443/a/../b?q=1#section");
+
+		assertThat(normalized.toString()).isEqualTo("https://example.com/b?q=1");
+		assertThat(resolutions).hasValue(0);
+	}
+
+	@Test
 	void addsTheRootPathWhenItIsMissing() {
 		ValidatedTarget target = policy(resolver("93.184.216.34"))
 			.validate("https://example.com");

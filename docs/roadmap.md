@@ -10,7 +10,12 @@ The work packages are an implementation order, not separate product versions.
 3. Static rules (completed): descriptor-driven catalog and dependency planning,
    static HTML observation/persistence, 27 initial HTTP/security/performance/a11y/SEO
    rules, redacted multi-evidence and paginated findings API.
-4. Crawler: robots, sitemaps, bounded frontier, graph and trap prevention.
+4. Crawler (in progress): the first vertical slice implements bounded BFS link
+   discovery, conservative URL identities, fragment and redirect-final
+   deduplication, host scope, page/depth/query budgets, persisted frontier/link
+   graph, per-page static rules and partial completion. Remaining: robots,
+   sitemaps, richer trap prevention,
+   per-page durable tasks and cross-page rules.
 5. Browser worker: isolated Playwright, DOM, network, console, storage and screenshot.
 6. Accessibility: axe adapter, manual review and deduplication.
 7. Lighthouse: pinned runs, raw artifacts and normalized audits.
