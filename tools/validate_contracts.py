@@ -62,17 +62,21 @@ def validate_file(path: Path) -> list[str]:
                     f"{path.relative_to(ROOT)}: missing top-level {required_key}"
                 )
     elif path.parent.name == "rules":
-        errors.extend(validate_rule_descriptor(path, document))
+        descriptors = document if isinstance(document, list) else [document]
+        if not descriptors:
+            errors.append(f"{path.relative_to(ROOT)}: rule catalog array must not be empty")
+        for index, descriptor in enumerate(descriptors):
+            errors.extend(validate_rule_descriptor(path, descriptor, index if isinstance(document, list) else None))
     elif "$schema" not in document:
         errors.append(f"{path.relative_to(ROOT)}: JSON Schema must declare $schema")
 
     return errors
 
 
-def validate_rule_descriptor(path: Path, document: Any) -> list[str]:
+def validate_rule_descriptor(path: Path, document: Any, index: int | None = None) -> list[str]:
     schema_path = path.parent.parent / "rule-descriptor.schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    label = path.relative_to(ROOT)
+    label = str(path.relative_to(ROOT)) + (f"[{index}]" if index is not None else "")
     if not isinstance(document, dict):
         return [f"{label}: rule descriptor must be an object"]
 

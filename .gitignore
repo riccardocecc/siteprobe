@@ -36,5 +36,5 @@
 ### VS Code ###
 .vscode/
 
-# Local runtime data
-/var/
+# Local runtime data (the launch directory may be the repository or a module)
+**/var/

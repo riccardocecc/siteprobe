@@ -43,6 +43,29 @@ public class ScanTaskClaimService {
 			WHERE task.id = candidate.id
 			RETURNING task.id, task.scan_id, task.task_type, task.attempt, task.deadline_at
 			""";
+	private static final String CLAIM_FOR_SCAN_SQL = """
+			WITH candidate AS (
+			    SELECT id
+			    FROM scan_task
+			    WHERE scan_id = ?
+			      AND deadline_at > ?
+			      AND (
+			        (status IN ('READY', 'RETRY_WAIT') AND available_at <= ?)
+			        OR (status = 'RUNNING' AND started_at <= ? AND attempt + 1 < ?)
+			      )
+			    ORDER BY available_at, created_at
+			    FOR UPDATE SKIP LOCKED
+			    LIMIT 1
+			)
+			UPDATE scan_task task
+			SET status = 'RUNNING',
+			    attempt = CASE WHEN task.status = 'RUNNING' THEN task.attempt + 1 ELSE task.attempt END,
+			    started_at = ?, completed_at = NULL, worker_id = ?, updated_at = ?,
+			    version = task.version + 1
+			FROM candidate
+			WHERE task.id = candidate.id
+			RETURNING task.id, task.scan_id, task.task_type, task.attempt, task.deadline_at
+			""";
 
 	private final JdbcTemplate jdbcTemplate;
 	private final WorkerProperties properties;
@@ -72,6 +95,30 @@ public class ScanTaskClaimService {
 						ScanTaskType.valueOf(rs.getString("task_type")),
 						rs.getInt("attempt"),
 						rs.getTimestamp("deadline_at").toInstant()),
+				Timestamp.from(now),
+				Timestamp.from(now),
+				Timestamp.from(leaseExpiredBefore),
+				properties.maxAttempts(),
+				Timestamp.from(now),
+				workerId,
+				Timestamp.from(now));
+		return claimed.stream().findFirst();
+	}
+
+	@Transactional
+	public Optional<ClaimedScanTask> claimNextForScan(String workerId, ScanId scanId) {
+		Instant now = clock.instant();
+		reapExpiredTasks(now);
+		Instant leaseExpiredBefore = now.minus(properties.leaseTimeout());
+		List<ClaimedScanTask> claimed = jdbcTemplate.query(
+				CLAIM_FOR_SCAN_SQL,
+				(rs, rowNumber) -> new ClaimedScanTask(
+						rs.getObject("id", UUID.class),
+						new ScanId(rs.getObject("scan_id", UUID.class)),
+						ScanTaskType.valueOf(rs.getString("task_type")),
+						rs.getInt("attempt"),
+						rs.getTimestamp("deadline_at").toInstant()),
+				scanId.value(),
 				Timestamp.from(now),
 				Timestamp.from(now),
 				Timestamp.from(leaseExpiredBefore),

@@ -37,7 +37,6 @@ public record EvaluatedFinding(
 	public EvaluatedFinding {
 		Objects.requireNonNull(findingId);
 		Objects.requireNonNull(scanId);
-		Objects.requireNonNull(pageId);
 		Objects.requireNonNull(ruleId);
 		references = List.copyOf(references);
 		fixTemplates = List.copyOf(fixTemplates);
@@ -77,6 +76,6 @@ public record EvaluatedFinding(
 	}
 
 	public enum EvidenceType {
-		HTTP_EXCHANGE, HTTP_HEADER, DOM_NODE
+		HTTP_EXCHANGE, HTTP_HEADER, DOM_NODE, CRAWL_GRAPH, ROBOTS, SITEMAP
 	}
 }

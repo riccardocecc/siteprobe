@@ -18,13 +18,12 @@ explainable scores and stack-specific fixes.
     infra/              local and deployment infrastructure
     fixtures/test-sites deterministic integration and golden test inputs
 
-WP1 Foundation, WP2 Secure Fetch and WP3 Static Rules are implemented. The
-asynchronous seed scan parses and persists a static DOM observation, evaluates
-27 descriptor-driven rules and exposes redacted typed findings. WP4 Crawler is in
-progress: custom and standard scans can now traverse internal links with bounded
-BFS, prioritize URLs from XML/gzip sitemap indexes, enforce robots policies,
-deduplicate URL/depth/page identities, guard non-HTML bodies and persist the crawl
-and sitemap graphs.
+WP1 Foundation, WP2 Secure Fetch, WP3 Static Rules and WP4 Crawler are implemented.
+Every HTML page receives 27 descriptor-driven static findings; the final site
+consolidation adds 38 crawl, link-graph, canonical, duplicate, robots and sitemap
+findings with redacted evidence. Custom and standard scans use durable per-page
+tasks, prioritized discovery, bounded XML/gzip sitemap traversal, persisted graph
+state and anti-trap controls. A failed child page does not discard successful work.
 
 ## Prerequisites
 

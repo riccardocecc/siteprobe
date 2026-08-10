@@ -73,8 +73,8 @@ time, so persistence can retain their exchange-level relationship.
 
 ## Orchestration integration
 
-The fetcher is invoked by the durable asynchronous seed-scan task. The task persists
-HTTP and TLS observations, stores oversized response bodies through the ArtifactStore,
-runs static analysis and retains partial evidence when a later redirect hop fails.
-Retry, lease recovery, cancellation and deadline handling are implemented by the scan
-orchestrator.
+The fetcher is invoked by the durable seed task and by independently retryable page
+tasks. Each task persists HTTP and TLS observations, stores oversized response bodies
+through the ArtifactStore, runs page analysis and retains partial evidence when a
+later redirect hop fails. Retry, lease recovery, cancellation and deadline handling
+are implemented by the scan orchestrator.

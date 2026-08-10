@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.nio.charset.StandardCharsets;
 
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
@@ -35,9 +36,15 @@ public class RuleCatalog {
 			Arrays.sort(files, java.util.Comparator.comparing(Resource::getFilename));
 			Map<String, RuleDescriptor> loaded = new LinkedHashMap<>();
 			for (Resource file : files) {
-				RuleDescriptor descriptor = objectMapper.readValue(file.getInputStream(), RuleDescriptor.class);
-				if (loaded.putIfAbsent(descriptor.ruleId(), descriptor) != null) {
-					throw new IllegalStateException("Duplicate rule descriptor " + descriptor.ruleId() + ".");
+				byte[] bytes = file.getInputStream().readAllBytes();
+				String document = new String(bytes, StandardCharsets.UTF_8).stripLeading();
+				List<RuleDescriptor> descriptors = document.startsWith("[")
+						? List.of(objectMapper.readValue(bytes, RuleDescriptor[].class))
+						: List.of(objectMapper.readValue(bytes, RuleDescriptor.class));
+				for (RuleDescriptor descriptor : descriptors) {
+					if (loaded.putIfAbsent(descriptor.ruleId(), descriptor) != null) {
+						throw new IllegalStateException("Duplicate rule descriptor " + descriptor.ruleId() + ".");
+					}
 				}
 			}
 			for (RuleDescriptor descriptor : loaded.values()) {

@@ -6,6 +6,10 @@ import java.net.URI;
 import java.util.Locale;
 import java.util.List;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -64,6 +68,14 @@ public class StaticHtmlParser {
 					.map(element -> normalized(element.attr("content")))
 					.orElse(null),
 				canonicals,
+				document.select("h1").stream().findFirst()
+					.map(Element::text).map(String::strip).filter(value -> !value.isBlank())
+					.map(StaticHtmlParser::sha256).orElse(null),
+				simHash(body == null ? "" : body.text()),
+				document.select("[id], a[name]").stream()
+					.map(element -> element.hasAttr("id") ? element.attr("id") : element.attr("name"))
+					.map(String::strip).filter(value -> !value.isBlank())
+					.limit(5_000).map(StaticHtmlParser::sha256).distinct().toList(),
 				document.select("meta[name=robots]").stream()
 					.findFirst().map(element -> normalized(element.attr("content"))).orElse(null),
 				document.select("meta[name=viewport]").stream()
@@ -79,6 +91,36 @@ public class StaticHtmlParser {
 				evidence(html, "html"),
 				evidence(title, "head > title"),
 				evidence(body, "body"));
+	}
+
+	private static String sha256(String value) {
+		try {
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+				.digest(value.getBytes(StandardCharsets.UTF_8)));
+		}
+		catch (NoSuchAlgorithmException exception) {
+			throw new IllegalStateException("SHA-256 is not available.", exception);
+		}
+	}
+
+	private static String simHash(String value) {
+		int[] weights = new int[64];
+		for (String token : value.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+			if (token.isBlank()) {
+				continue;
+			}
+			long hash = Long.parseUnsignedLong(sha256(token).substring(0, 16), 16);
+			for (int bit = 0; bit < 64; bit++) {
+				weights[bit] += (hash & 1L << bit) == 0 ? -1 : 1;
+			}
+		}
+		long fingerprint = 0;
+		for (int bit = 0; bit < 64; bit++) {
+			if (weights[bit] >= 0) {
+				fingerprint |= 1L << bit;
+			}
+		}
+		return String.format(Locale.ROOT, "%016x", fingerprint);
 	}
 
 	private static List<DomNodeEvidence> evidence(org.jsoup.select.Elements elements) {

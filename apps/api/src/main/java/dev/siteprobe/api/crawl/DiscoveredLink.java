@@ -5,5 +5,15 @@ record DiscoveredLink(
 		String rel,
 		String anchorTextHash,
 		int position,
-		boolean followable) {
+		boolean followable,
+		LinkKind kind,
+		boolean primaryNavigation,
+		String targetFragmentHash,
+		int priority) {
+
+	enum LinkKind {
+		ANCHOR,
+		CANONICAL,
+		HTTP_HEADER
+	}
 }

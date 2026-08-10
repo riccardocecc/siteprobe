@@ -9,7 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import java.util.concurrent.ConcurrentHashMap;
+
 import org.springframework.stereotype.Component;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import dev.siteprobe.api.crawl.CrawlResult.PartialFetchEvidence;
 import dev.siteprobe.api.crawl.RobotsObservation.RobotsStatus;
@@ -28,10 +31,13 @@ final class RobotsPolicyService {
 
 	private final SecureHttpFetcher fetcher;
 	private final RobotsTxtParser parser;
+	private final JdbcTemplate jdbc;
+	private final Map<PolicyKey, LoadedPolicy> sharedPolicies = new ConcurrentHashMap<>();
 
-	RobotsPolicyService(SecureHttpFetcher fetcher, RobotsTxtParser parser) {
+	RobotsPolicyService(SecureHttpFetcher fetcher, RobotsTxtParser parser, JdbcTemplate jdbc) {
 		this.fetcher = fetcher;
 		this.parser = parser;
+		this.jdbc = jdbc;
 	}
 
 	Session open(ScanId scanId, boolean enabled) {
@@ -57,8 +63,22 @@ final class RobotsPolicyService {
 				return RobotsDecision.disabled();
 			}
 			URI origin = origin(target);
-			LoadedPolicy policy = policies.computeIfAbsent(origin.toString(), ignored -> load(origin));
+			LoadedPolicy policy = policies.computeIfAbsent(origin.toString(), ignored -> cachedOrLoad(origin));
 			return policy.decide(target);
+		}
+
+		private LoadedPolicy cachedOrLoad(URI origin) {
+			PolicyKey key = new PolicyKey(scanId.value(), origin.toString());
+			LoadedPolicy cached = sharedPolicies.get(key);
+			if (cached != null && persisted(cached.observation().observationId())) {
+				return cached;
+			}
+			LoadedPolicy loaded = load(origin);
+			if (sharedPolicies.size() > 1_000) {
+				sharedPolicies.clear();
+			}
+			sharedPolicies.put(key, loaded);
+			return loaded;
 		}
 
 		void check(ValidatedTarget target) {
@@ -167,6 +187,14 @@ final class RobotsPolicyService {
 		}
 	}
 
+	private boolean persisted(UUID observationId) {
+		Integer count = jdbc.queryForObject(
+				"SELECT COUNT(*) FROM robots_observation WHERE id = ?",
+				Integer.class,
+				observationId);
+		return count != null && count > 0;
+	}
+
 	private static RobotsObservation observation(
 			UUID observationId,
 			URI origin,
@@ -255,5 +283,8 @@ final class RobotsPolicyService {
 					observation.appliedUserAgent(),
 					denyAll ? "Robots policy unavailable" : null);
 		}
+	}
+
+	private record PolicyKey(UUID scanId, String origin) {
 	}
 }

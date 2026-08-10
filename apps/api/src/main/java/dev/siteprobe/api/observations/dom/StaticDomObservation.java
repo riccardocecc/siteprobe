@@ -28,6 +28,9 @@ public record StaticDomObservation(
 		int scriptCount,
 		String metaDescription,
 		List<String> canonicalUrls,
+		String h1TextSha256,
+		String contentSimHash,
+		List<String> fragmentHashes,
 		String metaRobots,
 		String viewport,
 		String metaCsp,
@@ -48,6 +51,7 @@ public record StaticDomObservation(
 		Objects.requireNonNull(observedAt, "observedAt must not be null");
 		Objects.requireNonNull(documentSha256, "documentSha256 must not be null");
 		canonicalUrls = List.copyOf(canonicalUrls);
+		fragmentHashes = List.copyOf(fragmentHashes);
 		h1Evidence = List.copyOf(h1Evidence);
 		imagesMissingAlt = List.copyOf(imagesMissingAlt);
 		imagesMissingDimensions = List.copyOf(imagesMissingDimensions);

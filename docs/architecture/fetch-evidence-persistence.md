@@ -57,7 +57,9 @@ back the complete fetch chain.
 
 ## Static-analysis hand-off
 
-After the final HTTP/TLS chain is persisted, the same durable task enters
-`CONSOLIDATING`, parses the captured final HTML and writes page, DOM and finding
-rows in the same transaction that completes the task. A failure cannot leave the
-scan marked completed with missing static findings.
+After a page's final HTTP/TLS chain is persisted, its independently leased
+`CRAWL_PAGE` task parses the captured HTML and writes page, DOM and page-finding
+rows before succeeding. When no crawl work remains, an idempotent
+`CONSISTENCY_SITE` task enters `CONSOLIDATING`, evaluates the persisted crawl graph
+and writes site findings before marking the scan terminal. A failure cannot leave
+the scan marked completed with missing findings.

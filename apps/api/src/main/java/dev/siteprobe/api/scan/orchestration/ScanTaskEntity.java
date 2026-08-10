@@ -84,14 +84,30 @@ public class ScanTaskEntity {
 	}
 
 	static ScanTaskEntity seedFetch(ScanId scanId, String requestedUrl, Instant now, Instant deadlineAt) {
+		return create(
+				scanId,
+				ScanTaskType.SEED_VALIDATE_FETCH,
+				"scan:" + scanId + ":seed-validate-fetch",
+				Map.of("url", requestedUrl),
+				now,
+				deadlineAt);
+	}
+
+	static ScanTaskEntity create(
+			ScanId scanId,
+			ScanTaskType taskType,
+			String idempotencyKey,
+			Map<String, Object> payload,
+			Instant now,
+			Instant deadlineAt) {
 		ScanTaskEntity entity = new ScanTaskEntity();
 		entity.id = UUID.randomUUID();
 		entity.messageId = UUID.randomUUID();
 		entity.scanId = scanId.value();
-		entity.taskType = ScanTaskType.SEED_VALIDATE_FETCH;
+		entity.taskType = taskType;
 		entity.status = ScanTaskStatus.READY;
-		entity.idempotencyKey = "scan:" + scanId + ":seed-validate-fetch";
-		entity.payload = new HashMap<>(Map.of("url", requestedUrl));
+		entity.idempotencyKey = idempotencyKey;
+		entity.payload = new HashMap<>(payload);
 		entity.availableAt = now;
 		entity.deadlineAt = deadlineAt;
 		entity.createdAt = now;
@@ -163,5 +179,13 @@ public class ScanTaskEntity {
 
 	public Instant deadlineAt() {
 		return deadlineAt;
+	}
+
+	public Map<String, Object> payload() {
+		return Map.copyOf(payload);
+	}
+
+	public String idempotencyKey() {
+		return idempotencyKey;
 	}
 }

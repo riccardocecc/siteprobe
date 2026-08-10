@@ -10,14 +10,14 @@ The work packages are an implementation order, not separate product versions.
 3. Static rules (completed): descriptor-driven catalog and dependency planning,
    static HTML observation/persistence, 27 initial HTTP/security/performance/a11y/SEO
    rules, redacted multi-evidence and paginated findings API.
-4. Crawler (in progress): the first vertical slice implements bounded BFS link
-   discovery, conservative URL identities, fragment and redirect-final
-   deduplication, host scope, page/depth/query budgets, persisted frontier/link
-   graph, per-page static rules and partial completion. Robots enforcement,
-   matched-rule evidence, real skipped coverage, non-HTML body guards and bounded
-   XML/gzip sitemap-index traversal with persisted entry decisions are also
-   implemented. Remaining: richer trap prevention, per-page durable tasks and
-   cross-page rules.
+4. Crawler (completed): prioritized URL discovery from sitemap, HTTP `Link`,
+   canonical and navigation sources; host/robots enforcement; bounded page, depth,
+   request, byte and discovery budgets; query, path-template, calendar, pagination,
+   duplicate-content and origin-circuit anti-trap controls; persisted frontier and
+   link graph; independently leased/retried `CRAWL_PAGE` tasks; non-HTML guards;
+   bounded XML/gzip sitemap-index traversal; external-link sampling; and a final
+   `CONSISTENCY_SITE` task that emits 38 evidence-backed crawl/robots/sitemap and
+   cross-page findings. Child failures retain useful results as `PARTIAL`.
 5. Browser worker: isolated Playwright, DOM, network, console, storage and screenshot.
 6. Accessibility: axe adapter, manual review and deduplication.
 7. Lighthouse: pinned runs, raw artifacts and normalized audits.

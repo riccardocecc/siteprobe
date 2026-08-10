@@ -13,4 +13,6 @@ public interface ScanTaskJpaRepository extends JpaRepository<ScanTaskEntity, UUI
 	long countByScanId(UUID scanId);
 
 	long countByScanIdAndStatusIn(UUID scanId, Collection<ScanTaskStatus> statuses);
+
+	boolean existsByIdempotencyKey(String idempotencyKey);
 }

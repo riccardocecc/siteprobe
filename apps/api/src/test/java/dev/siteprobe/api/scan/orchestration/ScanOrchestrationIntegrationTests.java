@@ -101,14 +101,17 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(worker.runOnce()).isTrue();
 
 		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
-		assertThat(value("SELECT status FROM scan_task WHERE scan_id = ?", accepted)).isEqualTo("SUCCEEDED");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM scan_task WHERE scan_id = ? AND status = 'SUCCEEDED'",
+				Integer.class, accepted.scanId().value())).isEqualTo(2);
 		assertThat(value("SELECT normalized_url FROM scan WHERE id = ?", accepted))
 			.isEqualTo("https://example.com/path");
 		assertThat(count("http_observation")).isEqualTo(1);
 		assertThat(count("page")).isEqualTo(1);
 		assertThat(count("dom_observation")).isEqualTo(1);
-		assertThat(count("finding")).isEqualTo(27);
-		assertThat(count("finding_evidence")).isGreaterThanOrEqualTo(27);
+		assertThat(count("finding")).isEqualTo(65);
+		assertThat(count("finding_evidence")).isGreaterThanOrEqualTo(65);
+		assertThat(count("crawl_site_fact")).isEqualTo(38);
 		assertThat(transport.calls()).isEqualTo(1);
 
 		mockMvc.perform(get("/api/v1/scans/{scanId}/findings", accepted.scanId().value())
@@ -144,10 +147,10 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
 		assertThat(count("page")).isEqualTo(2);
 		assertThat(count("dom_observation")).isEqualTo(2);
-		assertThat(count("finding")).isEqualTo(54);
+		assertThat(count("finding")).isEqualTo(92);
 		assertThat(count("crawl_url")).isEqualTo(4);
 		assertThat(count("link_edge")).isEqualTo(6);
-		assertThat(transport.calls()).isEqualTo(3);
+		assertThat(transport.calls()).isEqualTo(4);
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT COUNT(*) FROM crawl_url WHERE status = 'FETCHED'", Integer.class)).isEqualTo(2);
 		assertThat(jdbcTemplate.queryForObject(
@@ -155,9 +158,9 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT COUNT(*) FROM crawl_url WHERE status = 'SKIPPED_DEPTH'", Integer.class)).isEqualTo(1);
 		assertThat(jdbcTemplate.queryForObject(
-				"SELECT COUNT(*) FROM link_edge WHERE status = 'RESOLVED'", Integer.class)).isEqualTo(2);
+				"SELECT COUNT(*) FROM link_edge WHERE status = 'RESOLVED'", Integer.class)).isEqualTo(3);
 		assertThat(jdbcTemplate.queryForObject(
-				"SELECT COUNT(*) FROM link_edge WHERE status = 'SKIPPED_SCOPE'", Integer.class)).isEqualTo(1);
+				"SELECT COUNT(*) FROM link_edge WHERE status = 'SKIPPED_SCOPE'", Integer.class)).isZero();
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT COUNT(*) FROM link_edge WHERE status = 'INVALID'", Integer.class)).isEqualTo(1);
 
@@ -179,7 +182,7 @@ class ScanOrchestrationIntegrationTests {
 
 		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("PARTIAL");
 		assertThat(count("page")).isEqualTo(1);
-		assertThat(count("finding")).isEqualTo(27);
+		assertThat(count("finding")).isEqualTo(65);
 		assertThat(count("crawl_url")).isEqualTo(2);
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT COUNT(*) FROM crawl_url WHERE status = 'FAILED'", Integer.class)).isEqualTo(1);
@@ -195,7 +198,120 @@ class ScanOrchestrationIntegrationTests {
 	}
 
 	@Test
-	void deduplicatesLinksToTheFinalUrlOfARedirect() {
+	void retriesAnIndependentPageTaskWithoutRestartingTheSeed() {
+		transport.page("/", "<html><body><a href='/flaky'>Flaky</a></body></html>");
+		transport.page("/flaky", "<html><body>Recovered</body></html>");
+		transport.failPathOnce("/flaky");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(count("page")).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT COUNT(*) FROM scan_task
+				WHERE scan_id = ? AND task_type = 'CRAWL_PAGE'
+				  AND status = 'SUCCEEDED' AND attempt = 1
+				""", Integer.class, accepted.scanId().value())).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT COUNT(*) FROM scan_task
+				WHERE scan_id = ? AND task_type = 'SEED_VALIDATE_FETCH'
+				  AND status = 'SUCCEEDED' AND attempt = 0
+				""", Integer.class, accepted.scanId().value())).isEqualTo(1);
+		assertThat(transport.requestedPaths()).containsExactly(
+				"/", "/sitemap.xml", "/flaky", "/flaky");
+	}
+
+	@Test
+	void limitsQueryVariantsInTheDurableFrontier() {
+		transport.page("/", """
+				<html><body>
+				<a href='/facet?color=red'>Red</a>
+				<a href='/facet?color=blue'>Blue</a>
+				<a href='/facet?color=green'>Green</a>
+				<a href='/facet?color=black'>Black</a>
+				<a href='/facet?color=white'>White</a>
+				</body></html>
+				""");
+		transport.page("/facet", "<html><body>Facet</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(10, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE status = 'FETCHED'", Integer.class)).isEqualTo(4);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE status = 'SKIPPED_TRAP'", Integer.class)).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT classification FROM finding
+				WHERE scan_id = ? AND rule_id = 'crawl.trap.query-explosion'
+				""", String.class, accepted.scanId().value())).isEqualTo("WARNING");
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT accepted_count FROM crawl_pattern_budget
+				WHERE scan_id = ? AND pattern_type = 'QUERY_PATH'
+				""", Integer.class, accepted.scanId().value())).isEqualTo(5);
+	}
+
+	@Test
+	void consolidatesCrossPageCanonicalDuplicateAndFragmentRules() {
+		transport.page("/", """
+				<html><head><title>Seed</title></head><body>
+				<a href='/a#missing'>A</a><a href='/b'>B</a>
+				</body></html>
+				""");
+		transport.page("/a", """
+				<html><head><title>Shared title</title>
+				<meta name='description' content='Shared description'>
+				<link rel='canonical' href='https://example.com/b'></head>
+				<body><h1>Shared heading</h1><a href='/b'>B</a></body></html>
+				""");
+		transport.page("/b", """
+				<html><head><title>Shared title</title>
+				<meta name='description' content='Shared description'>
+				<link rel='canonical' href='https://example.com/a'></head>
+				<body><h1>Shared heading</h1><a href='/a'>A</a></body></html>
+				""");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(3, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_site_fact WHERE scan_id = ?",
+				Integer.class, accepted.scanId().value())).isEqualTo(38);
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT COUNT(*) FROM finding
+				WHERE scan_id = ? AND page_id IS NULL
+				""", Integer.class, accepted.scanId().value())).isEqualTo(38);
+		assertThat(jdbcTemplate.queryForList("""
+				SELECT rule_id FROM finding
+				WHERE scan_id = ? AND classification NOT IN ('PASSED', 'NOT_APPLICABLE')
+				  AND rule_id IN (
+				    'crawl.canonical.cycle', 'crawl.duplicate.title',
+				    'crawl.duplicate.description', 'crawl.duplicate.h1',
+				    'crawl.fragment.missing'
+				  ) ORDER BY rule_id
+				""", String.class, accepted.scanId().value())).containsExactly(
+				"crawl.canonical.cycle",
+				"crawl.duplicate.description",
+				"crawl.duplicate.h1",
+				"crawl.duplicate.title",
+				"crawl.fragment.missing");
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT COUNT(*)
+				FROM finding_evidence evidence
+				JOIN finding ON finding.id = evidence.finding_id
+				WHERE finding.scan_id = ? AND finding.page_id IS NULL
+				  AND evidence.evidence_type = 'CRAWL_GRAPH'
+				""", Integer.class, accepted.scanId().value())).isEqualTo(38);
+	}
+
+	@Test
+	void deduplicatesTheRedirectFinalTargetInTheFrontier() {
 		transport.redirect("/start", "https://www.example.com/");
 		transport.page("/", """
 				<html><body>
@@ -218,7 +334,7 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(transport.calls()).isEqualTo(4);
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT COUNT(*) FROM crawl_url WHERE normalized_key = 'https://www.example.com/'",
-				Integer.class)).isZero();
+				Integer.class)).isEqualTo(1);
 		assertThat(jdbcTemplate.queryForObject("""
 				SELECT COUNT(*)
 				FROM link_edge edge
@@ -226,6 +342,13 @@ class ScanOrchestrationIntegrationTests {
 				WHERE edge.normalized_target_key = 'https://www.example.com/'
 				  AND seed.source_type = 'SEED'
 				""", Integer.class)).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT COUNT(*)
+				FROM link_edge edge
+				JOIN crawl_url target ON target.page_id = edge.resolved_page_id
+				WHERE edge.normalized_target_key = 'https://www.example.com/'
+				  AND target.source_type = 'LINK'
+				""", Integer.class)).isZero();
 	}
 
 	@Test
@@ -256,7 +379,7 @@ class ScanOrchestrationIntegrationTests {
 
 		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
 		assertThat(count("page")).isEqualTo(3);
-		assertThat(count("finding")).isEqualTo(81);
+		assertThat(count("finding")).isEqualTo(119);
 		assertThat(count("robots_observation")).isEqualTo(1);
 		assertThat(count("robots_sitemap_directive")).isEqualTo(1);
 		assertThat(jdbcTemplate.queryForObject(
@@ -393,7 +516,7 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(count("http_observation")).isEqualTo(3);
 		assertThat(count("page")).isEqualTo(1);
 		assertThat(count("dom_observation")).isEqualTo(1);
-		assertThat(count("finding")).isEqualTo(27);
+		assertThat(count("finding")).isEqualTo(65);
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT status FROM crawl_url WHERE normalized_key = 'https://example.com/manual.pdf'",
 				String.class)).isEqualTo("SKIPPED_CONTENT_TYPE");
@@ -437,7 +560,7 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(count("sitemap_observation")).isEqualTo(3);
 		assertThat(count("sitemap_entry")).isEqualTo(7);
 		assertThat(count("page")).isEqualTo(3);
-		assertThat(count("finding")).isEqualTo(81);
+		assertThat(count("finding")).isEqualTo(119);
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT COUNT(*) FROM crawl_url WHERE source_type = 'SITEMAP' AND status = 'FETCHED'",
 				Integer.class)).isEqualTo(2);
@@ -573,7 +696,9 @@ class ScanOrchestrationIntegrationTests {
 
 		assertThat(worker.runOnce()).isTrue();
 		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
-		assertThat(value("SELECT status FROM scan_task WHERE scan_id = ?", accepted)).isEqualTo("SUCCEEDED");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM scan_task WHERE scan_id = ? AND status = 'SUCCEEDED'",
+				Integer.class, accepted.scanId().value())).isEqualTo(2);
 		assertThat(transport.calls()).isEqualTo(2);
 	}
 
@@ -758,6 +883,7 @@ class ScanOrchestrationIntegrationTests {
 		private final Map<String, Integer> statuses = new HashMap<>();
 		private final Map<String, String> contentTypes = new HashMap<>();
 		private final Set<String> failingPaths = new HashSet<>();
+		private final Set<String> transientFailingPaths = new HashSet<>();
 		private final List<String> requestedPaths = new ArrayList<>();
 
 		@Override
@@ -775,6 +901,11 @@ class ScanOrchestrationIntegrationTests {
 			String redirect = redirects.get(target.normalizedUri().getPath());
 			if (redirect != null) {
 				return response(target, 302, List.of(new TransportHeader("Location", redirect)));
+			}
+			if (transientFailingPaths.remove(target.normalizedUri().getPath())) {
+				throw new HttpTransportException(
+						HttpTransportErrorCode.CONNECT_TIMEOUT,
+						"The test page timed out once.");
 			}
 			if (failingPaths.contains(target.normalizedUri().getPath())) {
 				throw new HttpTransportException(
@@ -852,6 +983,10 @@ class ScanOrchestrationIntegrationTests {
 			failingPaths.add(path);
 		}
 
+		void failPathOnce(String path) {
+			transientFailingPaths.add(path);
+		}
+
 		int calls() {
 			return calls.get();
 		}
@@ -869,6 +1004,7 @@ class ScanOrchestrationIntegrationTests {
 			statuses.clear();
 			contentTypes.clear();
 			failingPaths.clear();
+			transientFailingPaths.clear();
 			requestedPaths.clear();
 			response("/sitemap.xml", 404, "application/xml", "not found");
 		}

@@ -9,6 +9,11 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -21,6 +26,9 @@ final class StaticLinkExtractor {
 
 	private static final int MAX_LINKS_PER_PAGE = 2_000;
 	private static final int MAX_REL_LENGTH = 512;
+	private static final Pattern LINK_VALUE = Pattern.compile(
+			"<([^>]+)>\\s*(?:;\\s*rel\\s*=\\s*\\\"?([^\\\";,]+)\\\"?)?",
+			Pattern.CASE_INSENSITIVE);
 
 	List<DiscoveredLink> extract(HttpExchangeObservation observation) {
 		if (!CrawlContentTypes.isHtml(observation)) {
@@ -38,13 +46,31 @@ final class StaticLinkExtractor {
 			throw new IllegalArgumentException("The captured HTML links could not be parsed.", exception);
 		}
 
-		List<Element> anchors = document.select("a[href]").stream()
-			.limit(MAX_LINKS_PER_PAGE)
-			.toList();
-		return java.util.stream.IntStream.range(0, anchors.size())
-			.mapToObj(index -> link(anchors.get(index), index))
-			.filter(java.util.Objects::nonNull)
-			.toList();
+		List<DiscoveredLink> links = new ArrayList<>();
+		observation.headers().stream()
+			.filter(header -> header.name().equalsIgnoreCase("Link"))
+			.forEach(header -> headerLinks(header.value(), observation.url(), links));
+		for (Element canonical : document.select("link[rel~=canonical][href]")) {
+			if (links.size() >= MAX_LINKS_PER_PAGE) {
+				break;
+			}
+			String target = canonical.absUrl("href");
+			if (!target.isBlank()) {
+				links.add(discovered(
+						target, "canonical", "", links.size(), true,
+						DiscoveredLink.LinkKind.CANONICAL, false, 20));
+			}
+		}
+		for (Element anchor : document.select("a[href]")) {
+			if (links.size() >= MAX_LINKS_PER_PAGE) {
+				break;
+			}
+			DiscoveredLink link = link(anchor, links.size());
+			if (link != null) {
+				links.add(link);
+			}
+		}
+		return List.copyOf(links);
 	}
 
 	private static DiscoveredLink link(Element anchor, int position) {
@@ -60,12 +86,66 @@ final class StaticLinkExtractor {
 		java.util.Set<String> relTokens = java.util.Arrays.stream(rel.split("\\s+"))
 			.filter(token -> !token.isBlank())
 			.collect(java.util.stream.Collectors.toSet());
-		return new DiscoveredLink(
+		boolean primaryNavigation = anchor.parents().stream().anyMatch(parent ->
+				parent.tagName().equalsIgnoreCase("nav")
+						|| parent.attr("role").equalsIgnoreCase("navigation"));
+		return discovered(
 				target,
 				rel,
-				sha256(anchor.text().strip()),
+				anchor.text().strip(),
 				position,
-				!relTokens.contains("nofollow"));
+				!relTokens.contains("nofollow"),
+				DiscoveredLink.LinkKind.ANCHOR,
+				primaryNavigation,
+				primaryNavigation ? 30 : 40);
+	}
+
+	private static void headerLinks(String value, URI base, List<DiscoveredLink> links) {
+		Matcher matcher = LINK_VALUE.matcher(value);
+		while (matcher.find() && links.size() < MAX_LINKS_PER_PAGE) {
+			String relation = matcher.group(2) == null ? "" : matcher.group(2).strip().toLowerCase(Locale.ROOT);
+			String target;
+			try {
+				target = base.resolve(matcher.group(1).strip()).toString();
+			}
+			catch (IllegalArgumentException exception) {
+				continue;
+			}
+			links.add(discovered(
+					target, relation, "", links.size(), !relation.contains("nofollow"),
+					DiscoveredLink.LinkKind.HTTP_HEADER, false, 20));
+		}
+	}
+
+	private static DiscoveredLink discovered(
+			String target,
+			String rel,
+			String anchorText,
+			int position,
+			boolean followable,
+			DiscoveredLink.LinkKind kind,
+			boolean primaryNavigation,
+			int priority) {
+		return new DiscoveredLink(
+				target,
+				truncate(rel, MAX_REL_LENGTH),
+				sha256(anchorText),
+				position,
+				followable,
+				kind,
+				primaryNavigation,
+				fragmentHash(target),
+				priority);
+	}
+
+	private static String fragmentHash(String target) {
+		try {
+			String fragment = URI.create(target).getRawFragment();
+			return fragment == null || fragment.isBlank() ? null : sha256(fragment);
+		}
+		catch (IllegalArgumentException exception) {
+			return null;
+		}
 	}
 
 	private static String sha256(String value) {

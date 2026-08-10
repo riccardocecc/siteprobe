@@ -49,15 +49,20 @@ public class StaticAnalysisPersistenceService {
 				""", pageId, dom.scanId().value(), httpObservationId, requestedUrl,
 				dom.url().toString(), depth, sourceType, Timestamp.from(now), Timestamp.from(now));
 
-		Map<String, Object> facts = Map.of(
-				"metaDescriptionPresent", dom.metaDescription() != null,
-				"canonicalCount", dom.canonicalUrls().size(),
-				"metaRobots", dom.metaRobots() == null ? "" : dom.metaRobots(),
-				"viewport", dom.viewport() == null ? "" : dom.viewport(),
-				"missingAltCount", dom.imagesMissingAlt().size(),
-				"missingImageDimensionsCount", dom.imagesMissingDimensions().size(),
-				"blockingHeadScriptCount", dom.blockingHeadScripts().size(),
-				"mixedContentCount", dom.mixedContent().size());
+		Map<String, Object> facts = new java.util.LinkedHashMap<>();
+		facts.put("metaDescriptionPresent", dom.metaDescription() != null);
+		facts.put("metaDescription", dom.metaDescription() == null ? "" : dom.metaDescription());
+		facts.put("canonicalCount", dom.canonicalUrls().size());
+		facts.put("canonicalUrls", dom.canonicalUrls());
+		facts.put("h1TextSha256", dom.h1TextSha256() == null ? "" : dom.h1TextSha256());
+		facts.put("contentSimHash", dom.contentSimHash());
+		facts.put("fragmentHashes", dom.fragmentHashes());
+		facts.put("metaRobots", dom.metaRobots() == null ? "" : dom.metaRobots());
+		facts.put("viewport", dom.viewport() == null ? "" : dom.viewport());
+		facts.put("missingAltCount", dom.imagesMissingAlt().size());
+		facts.put("missingImageDimensionsCount", dom.imagesMissingDimensions().size());
+		facts.put("blockingHeadScriptCount", dom.blockingHeadScripts().size());
+		facts.put("mixedContentCount", dom.mixedContent().size());
 		jdbc.update("""
 				INSERT INTO dom_observation (
 				  id, scan_id, page_id, http_observation_id, kind, url, observed_at,
@@ -70,11 +75,19 @@ public class StaticAnalysisPersistenceService {
 				dom.formCount(), dom.scriptCount(), json(facts));
 
 		for (EvaluatedFinding finding : findings) {
-			persistFinding(finding, now);
+			persistFinding(finding, now, "STATIC_RULE_ENGINE");
 		}
 	}
 
-	private void persistFinding(EvaluatedFinding finding, Instant now) {
+	@Transactional
+	public void persistSiteFindings(List<EvaluatedFinding> findings) {
+		Instant now = Instant.now();
+		for (EvaluatedFinding finding : findings) {
+			persistFinding(finding, now, "CRAWL_SITE_ANALYZER");
+		}
+	}
+
+	private void persistFinding(EvaluatedFinding finding, Instant now, String sourceEngine) {
 		jdbc.update("""
 				INSERT INTO finding (
 				  id, scan_id, page_id, rule_id, rule_version, ruleset_version, category,
@@ -90,7 +103,7 @@ public class StaticAnalysisPersistenceService {
 				finding.impact().name(), finding.effort().name(), finding.fingerprint(),
 				finding.titleSimple(), finding.descriptionSimple(), finding.titleDeveloper(),
 				finding.descriptionDeveloper(), finding.recommendation(), finding.affectedUrl(),
-				Timestamp.from(finding.firstObservedAt()), json(List.of("STATIC_RULE_ENGINE")),
+				Timestamp.from(finding.firstObservedAt()), json(List.of(sourceEngine)),
 				json(finding.references()), json(finding.fixTemplates()), Timestamp.from(now));
 
 		for (int index = 0; index < finding.evidence().size(); index++) {

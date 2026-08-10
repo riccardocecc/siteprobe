@@ -36,7 +36,9 @@ public class StaticRuleEngine {
 	private final StaticRuleImplementations implementations;
 
 	public StaticRuleEngine(RuleCatalog catalog, StaticRuleImplementations implementations) {
-		this.descriptors = catalog.descriptors();
+		this.descriptors = catalog.descriptors().stream()
+			.filter(descriptor -> descriptor.scope().equals("PAGE"))
+			.toList();
 		this.implementations = implementations;
 		Set<String> descriptorIds = descriptors.stream().map(RuleDescriptor::ruleId)
 			.collect(java.util.stream.Collectors.toUnmodifiableSet());
