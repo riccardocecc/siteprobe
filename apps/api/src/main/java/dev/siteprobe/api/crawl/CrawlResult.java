@@ -14,7 +14,9 @@ public record CrawlResult(
 		List<CrawlLink> links,
 		List<PartialFetchEvidence> partialEvidence,
 		List<RobotsObservation> robotsObservations,
-		boolean robotsIncomplete) {
+		List<SitemapObservation> sitemapObservations,
+		boolean robotsIncomplete,
+		boolean sitemapIncomplete) {
 
 	public CrawlResult {
 		pages = List.copyOf(pages);
@@ -22,6 +24,7 @@ public record CrawlResult(
 		links = List.copyOf(links);
 		partialEvidence = List.copyOf(partialEvidence);
 		robotsObservations = List.copyOf(robotsObservations);
+		sitemapObservations = List.copyOf(sitemapObservations);
 	}
 
 	public int failedPages() {
@@ -29,7 +32,7 @@ public record CrawlResult(
 	}
 
 	public boolean incomplete() {
-		return failedPages() > 0 || robotsIncomplete;
+		return failedPages() > 0 || robotsIncomplete || sitemapIncomplete;
 	}
 
 	public record CrawledPage(
@@ -52,7 +55,8 @@ public record CrawlResult(
 			CrawlUrlStatus status,
 			UUID pageId,
 			String reason,
-			RobotsDecision robotsDecision) {
+			RobotsDecision robotsDecision,
+			UUID sitemapObservationId) {
 	}
 
 	public record CrawlLink(

@@ -42,16 +42,19 @@ public class SiteCrawler {
 	private final TargetUrlPolicy targetPolicy;
 	private final StaticLinkExtractor linkExtractor;
 	private final RobotsPolicyService robotsPolicyService;
+	private final SitemapDiscoveryService sitemapDiscoveryService;
 
 	public SiteCrawler(
 			SecureHttpFetcher fetcher,
 			TargetUrlPolicy targetPolicy,
 			StaticLinkExtractor linkExtractor,
-			RobotsPolicyService robotsPolicyService) {
+			RobotsPolicyService robotsPolicyService,
+			SitemapDiscoveryService sitemapDiscoveryService) {
 		this.fetcher = fetcher;
 		this.targetPolicy = targetPolicy;
 		this.linkExtractor = linkExtractor;
 		this.robotsPolicyService = robotsPolicyService;
+		this.sitemapDiscoveryService = sitemapDiscoveryService;
 	}
 
 	public CrawlResult crawl(ScanId scanId, CrawlPlan plan, SecureFetchResult seedFetch) {
@@ -68,10 +71,11 @@ public class SiteCrawler {
 		List<PendingLink> pendingLinks = new ArrayList<>();
 		List<PartialFetchEvidence> partialEvidence = new ArrayList<>();
 		RobotsPolicyService.Session robots = robotsPolicyService.open(scanId, plan.respectRobots());
+		SitemapDiscoveryService.Result sitemaps = SitemapDiscoveryService.Result.empty();
 
 		Candidate seed = new Candidate(
 				UUID.randomUUID(), seedIdentity.toString(), seedIdentity.toString(), 0,
-				CrawlSourceType.SEED, null);
+				CrawlSourceType.SEED, null, null);
 		candidates.put(seed.normalizedKey, seed);
 		frontier.add(seed);
 		registerQueryVariant(seedIdentity, queryVariants);
@@ -84,8 +88,9 @@ public class SiteCrawler {
 				continue;
 			}
 			if (pages.size() >= plan.maxPages()
-					|| requestCount + robots.requestCount() >= MAX_REQUESTS
-					|| capturedBytes + robots.capturedBytes() >= MAX_CAPTURED_BYTES) {
+					|| requestCount + robots.requestCount() + sitemaps.requestCount() >= MAX_REQUESTS
+					|| capturedBytes + robots.capturedBytes() + sitemaps.capturedBytes()
+							>= MAX_CAPTURED_BYTES) {
 				candidate.skip(CrawlUrlStatus.SKIPPED_BUDGET, "The crawl budget was reached.");
 				continue;
 			}
@@ -100,8 +105,9 @@ public class SiteCrawler {
 				continue;
 			}
 			if (candidate.sourceType != CrawlSourceType.SEED
-					&& (requestCount + robots.requestCount() >= MAX_REQUESTS
-							|| capturedBytes + robots.capturedBytes() >= MAX_CAPTURED_BYTES)) {
+					&& (requestCount + robots.requestCount() + sitemaps.requestCount() >= MAX_REQUESTS
+							|| capturedBytes + robots.capturedBytes() + sitemaps.capturedBytes()
+									>= MAX_CAPTURED_BYTES)) {
 				candidate.skip(CrawlUrlStatus.SKIPPED_BUDGET, "The crawl budget was reached.");
 				continue;
 			}
@@ -190,6 +196,35 @@ public class SiteCrawler {
 					candidate.discoveredFromPageId,
 					fetchResult));
 
+			if (candidate.sourceType == CrawlSourceType.SEED && plan.maxPages() > 1) {
+				Set<String> knownPageKeys = new HashSet<>(candidates.keySet());
+				knownPageKeys.add(finalKey);
+				sitemaps = sitemapDiscoveryService.discover(
+						scanId,
+						fetchResult.finalTarget().normalizedUri().resolve("/"),
+						robots.sitemapUrls(),
+						uri -> inScope(normalizedHost(uri), scopeHosts, plan.includeSubdomains()),
+						knownPageKeys,
+						Math.max(0, MAX_DISCOVERED_URLS - candidates.size()),
+						Math.max(0, MAX_REQUESTS - requestCount - robots.requestCount()),
+						Math.max(0L, MAX_CAPTURED_BYTES - capturedBytes - robots.capturedBytes()));
+				for (SitemapDiscoveryService.DiscoveredUrl discovered : sitemaps.discoveredUrls()) {
+					Candidate sitemapCandidate = new Candidate(
+							UUID.randomUUID(), discovered.requestedUrl(), discovered.normalizedKey(), 0,
+							CrawlSourceType.SITEMAP, null, discovered.observationId());
+					candidates.put(sitemapCandidate.normalizedKey, sitemapCandidate);
+					if (!registerQueryVariant(
+							URI.create(sitemapCandidate.normalizedKey), queryVariants)) {
+						sitemapCandidate.skip(
+								CrawlUrlStatus.SKIPPED_TRAP,
+								"The per-path query variant limit was reached.");
+					}
+					else {
+						frontier.addLast(sitemapCandidate);
+					}
+				}
+			}
+
 			for (DiscoveredLink link : linkExtractor.extract(fetchResult.finalObservation())) {
 				discover(
 						link, pageId, candidate.depth + 1, plan, scopeHosts,
@@ -208,10 +243,12 @@ public class SiteCrawler {
 					link.normalizedTargetKey, candidates, fetchedAliases)))
 			.toList();
 		List<CrawlUrl> urls = candidates.values().stream().map(Candidate::result).toList();
+		partialEvidence.addAll(sitemaps.evidence());
 		partialEvidence.addAll(robots.evidence());
 		return new CrawlResult(
 				seedFetch, pages, urls, links, partialEvidence,
-				robots.observations(), robots.incomplete() && plan.maxPages() > 1);
+				robots.observations(), sitemaps.observations(),
+				robots.incomplete() && plan.maxPages() > 1, sitemaps.incomplete());
 	}
 
 	private static void addPartialEvidence(
@@ -260,7 +297,7 @@ public class SiteCrawler {
 		if (candidate == null && candidates.size() < MAX_DISCOVERED_URLS) {
 			candidate = new Candidate(
 					UUID.randomUUID(), normalizedKey, normalizedKey, depth,
-					CrawlSourceType.LINK, sourcePageId);
+					CrawlSourceType.LINK, sourcePageId, null);
 			candidates.put(normalizedKey, candidate);
 			if (!link.followable()) {
 				candidate.skip(CrawlUrlStatus.SKIPPED_NOFOLLOW, "The link is marked nofollow.");
@@ -353,6 +390,7 @@ public class SiteCrawler {
 		private final int depth;
 		private final CrawlSourceType sourceType;
 		private final UUID discoveredFromPageId;
+		private final UUID sitemapObservationId;
 		private CrawlUrlStatus status;
 		private UUID pageId;
 		private String reason;
@@ -360,13 +398,15 @@ public class SiteCrawler {
 
 		private Candidate(
 				UUID id, String requestedUrl, String normalizedKey, int depth,
-				CrawlSourceType sourceType, UUID discoveredFromPageId) {
+				CrawlSourceType sourceType, UUID discoveredFromPageId,
+				UUID sitemapObservationId) {
 			this.id = id;
 			this.requestedUrl = requestedUrl;
 			this.normalizedKey = normalizedKey;
 			this.depth = depth;
 			this.sourceType = sourceType;
 			this.discoveredFromPageId = discoveredFromPageId;
+			this.sitemapObservationId = sitemapObservationId;
 		}
 
 		private void fetch(UUID pageId) {
@@ -394,7 +434,8 @@ public class SiteCrawler {
 		private CrawlUrl result() {
 			return new CrawlUrl(
 					id, requestedUrl, normalizedKey, depth, sourceType,
-					discoveredFromPageId, status, pageId, reason, robotsDecision);
+					discoveredFromPageId, status, pageId, reason, robotsDecision,
+					sitemapObservationId);
 		}
 	}
 

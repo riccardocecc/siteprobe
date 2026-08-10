@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.io.ByteArrayOutputStream;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -22,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.GZIPOutputStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -145,7 +147,7 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(count("finding")).isEqualTo(54);
 		assertThat(count("crawl_url")).isEqualTo(4);
 		assertThat(count("link_edge")).isEqualTo(6);
-		assertThat(transport.calls()).isEqualTo(2);
+		assertThat(transport.calls()).isEqualTo(3);
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT COUNT(*) FROM crawl_url WHERE status = 'FETCHED'", Integer.class)).isEqualTo(2);
 		assertThat(jdbcTemplate.queryForObject(
@@ -213,7 +215,7 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(count("page")).isEqualTo(2);
 		assertThat(count("crawl_url")).isEqualTo(2);
 		assertThat(count("link_edge")).isEqualTo(2);
-		assertThat(transport.calls()).isEqualTo(3);
+		assertThat(transport.calls()).isEqualTo(4);
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT COUNT(*) FROM crawl_url WHERE normalized_key = 'https://www.example.com/'",
 				Integer.class)).isZero();
@@ -237,6 +239,7 @@ class ScanOrchestrationIntegrationTests {
 				Disallow: /private
 				Allow: /private/public
 				""");
+		transport.sitemap("/sitemap.xml", emptyUrlset());
 		transport.page("/", """
 				<html><body>
 				<a href='/allowed'>Allowed</a>
@@ -265,7 +268,7 @@ class ScanOrchestrationIntegrationTests {
 				WHERE normalized_key = 'https://example.com/private'
 				""", String.class)).isEqualTo("Disallow: /private");
 		assertThat(transport.requestedPaths())
-			.containsExactly("/", "/robots.txt", "/allowed", "/private/public")
+			.containsExactly("/", "/robots.txt", "/sitemap.xml", "/allowed", "/private/public")
 			.doesNotContain("/private");
 
 		mockMvc.perform(get("/api/v1/scans/{scanId}", accepted.scanId().value()))
@@ -310,7 +313,7 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT status FROM crawl_url WHERE normalized_key = 'https://example.com/child'",
 				String.class)).isEqualTo("SKIPPED_ROBOTS");
-		assertThat(transport.requestedPaths()).containsExactly("/", "/robots.txt");
+		assertThat(transport.requestedPaths()).containsExactly("/", "/robots.txt", "/sitemap.xml");
 
 		mockMvc.perform(get("/api/v1/scans/{scanId}", accepted.scanId().value()))
 			.andExpect(status().isOk())
@@ -373,7 +376,7 @@ class ScanOrchestrationIntegrationTests {
 				"SELECT status FROM crawl_url WHERE normalized_key = 'https://example.com/go'",
 				String.class)).isEqualTo("SKIPPED_ROBOTS");
 		assertThat(transport.requestedPaths())
-			.containsExactly("/", "/robots.txt", "/go")
+			.containsExactly("/", "/robots.txt", "/sitemap.xml", "/go")
 			.doesNotContain("/private");
 	}
 
@@ -387,7 +390,7 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(worker.runOnce()).isTrue();
 
 		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
-		assertThat(count("http_observation")).isEqualTo(2);
+		assertThat(count("http_observation")).isEqualTo(3);
 		assertThat(count("page")).isEqualTo(1);
 		assertThat(count("dom_observation")).isEqualTo(1);
 		assertThat(count("finding")).isEqualTo(27);
@@ -397,6 +400,162 @@ class ScanOrchestrationIntegrationTests {
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT status FROM link_edge WHERE normalized_target_key = 'https://example.com/manual.pdf'",
 				String.class)).isEqualTo("SKIPPED_CONTENT_TYPE");
+	}
+
+	@Test
+	void discoversSitemapIndexesBeforeLinksAndPersistsEntryDecisions() throws Exception {
+		transport.robots("""
+				Sitemap: https://example.com/sitemap-index.xml
+				User-agent: *
+				Allow: /
+				""");
+		transport.sitemap("/sitemap-index.xml", """
+				<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+				  <sitemap><loc>https://example.com/pages.xml</loc></sitemap>
+				  <sitemap><loc>https://outside.example/external.xml</loc></sitemap>
+				</sitemapindex>
+				""");
+		transport.sitemap("/pages.xml", """
+				<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+				  <url><loc>https://example.com/</loc></url>
+				  <url><loc>https://example.com/from-sitemap</loc><lastmod>2026-08-10</lastmod></url>
+				  <url><loc>https://example.com/second</loc></url>
+				  <url><loc>https://outside.example/page</loc></url>
+				  <url><loc>mailto:invalid@example.com</loc></url>
+				</urlset>
+				""");
+		transport.page("/", "<html><body><a href='/linked'>Linked</a></body></html>");
+		transport.page("/from-sitemap", "<html><body>From sitemap</body></html>");
+		transport.page("/second", "<html><body>Second sitemap page</body></html>");
+		transport.page("/linked", "<html><body>Linked</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", robotsConfig(3, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(count("sitemap_observation")).isEqualTo(3);
+		assertThat(count("sitemap_entry")).isEqualTo(7);
+		assertThat(count("page")).isEqualTo(3);
+		assertThat(count("finding")).isEqualTo(81);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE source_type = 'SITEMAP' AND status = 'FETCHED'",
+				Integer.class)).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE source_type = 'SITEMAP' AND sitemap_observation_id IS NOT NULL",
+				Integer.class)).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM sitemap_entry WHERE status = 'SKIPPED_SCOPE'",
+				Integer.class)).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM sitemap_entry WHERE status = 'SKIPPED_INVALID'",
+				Integer.class)).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT last_modified FROM sitemap_entry WHERE normalized_key = 'https://example.com/from-sitemap'",
+				String.class)).isEqualTo("2026-08-10");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM crawl_url WHERE normalized_key = 'https://example.com/linked'",
+				String.class)).isEqualTo("SKIPPED_BUDGET");
+		assertThat(transport.requestedPaths()).containsExactly(
+				"/", "/robots.txt", "/sitemap-index.xml", "/sitemap.xml", "/pages.xml",
+				"/from-sitemap", "/second");
+
+		mockMvc.perform(get("/api/v1/scans/{scanId}", accepted.scanId().value()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.coverage.discoveredUrls").value(4))
+			.andExpect(jsonPath("$.coverage.crawledPages").value(3));
+	}
+
+	@Test
+	void discoversPagesFromAGzipSitemap() throws Exception {
+		transport.sitemapBytes("/sitemap.xml", "application/gzip", gzip("""
+				<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+				  <url><loc>https://example.com/compressed</loc></url>
+				</urlset>
+				"""));
+		transport.page("/", "<html><body>Seed</body></html>");
+		transport.page("/compressed", "<html><body>Compressed sitemap</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(count("page")).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM sitemap_observation", String.class)).isEqualTo("AVAILABLE");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT source_type FROM crawl_url WHERE normalized_key = 'https://example.com/compressed'",
+				String.class)).isEqualTo("SITEMAP");
+		assertThat(transport.requestedPaths()).containsExactly("/", "/sitemap.xml", "/compressed");
+	}
+
+	@Test
+	void stopsNestedSitemapIndexesAtTheConfiguredDepth() {
+		transport.robots("""
+				Sitemap: https://example.com/level-0.xml
+				User-agent: *
+				Allow: /
+				""");
+		transport.sitemap("/level-0.xml", sitemapIndex("https://example.com/level-1.xml"));
+		transport.sitemap("/level-1.xml", sitemapIndex("https://example.com/level-2.xml"));
+		transport.sitemap("/level-2.xml", sitemapIndex("https://example.com/level-3.xml"));
+		transport.sitemap("/level-3.xml", emptyUrlset());
+		transport.page("/", "<html><body>Seed</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", robotsConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM sitemap_entry WHERE status = 'SKIPPED_NESTING'",
+				Integer.class)).isEqualTo(1);
+		assertThat(transport.requestedPaths())
+			.containsExactly(
+					"/", "/robots.txt", "/level-0.xml", "/sitemap.xml",
+					"/level-1.xml", "/level-2.xml")
+			.doesNotContain("/level-3.xml");
+	}
+
+	@Test
+	void rejectsUnsafeSitemapXmlAndKeepsTheSeedAsPartial() {
+		transport.sitemap("/sitemap.xml", """
+				<?xml version="1.0"?>
+				<!DOCTYPE urlset [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+				<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+				  <url><loc>&xxe;</loc></url>
+				</urlset>
+				""");
+		transport.page("/", "<html><body>Seed</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("PARTIAL");
+		assertThat(count("page")).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM sitemap_observation", String.class)).isEqualTo("INVALID");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT error_code FROM sitemap_observation", String.class)).startsWith("SITEMAP_XML_");
+	}
+
+	@Test
+	void blocksAnOutOfScopeSitemapRedirectBeforeFetchingIt() {
+		transport.redirect("/sitemap.xml", "https://outside.example/sitemap.xml");
+		transport.page("/", "<html><body>Seed</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("PARTIAL");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM sitemap_observation", String.class)).isEqualTo("SKIPPED_SCOPE");
+		assertThat(transport.requestedPaths())
+			.containsExactly("/", "/sitemap.xml")
+			.doesNotContain("/outside");
 	}
 
 	@Test
@@ -553,6 +712,26 @@ class ScanOrchestrationIntegrationTests {
 		}
 	}
 
+	private static String emptyUrlset() {
+		return "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"/>";
+	}
+
+	private static String sitemapIndex(String location) {
+		return """
+				<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+				  <sitemap><loc>%s</loc></sitemap>
+				</sitemapindex>
+				""".formatted(location);
+	}
+
+	private static byte[] gzip(String value) throws Exception {
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		try (GZIPOutputStream gzip = new GZIPOutputStream(output)) {
+			gzip.write(value.getBytes(StandardCharsets.UTF_8));
+		}
+		return output.toByteArray();
+	}
+
 	@TestConfiguration(proxyBeanMethods = false)
 	static class WorkerTestConfiguration {
 
@@ -574,7 +753,7 @@ class ScanOrchestrationIntegrationTests {
 		private final AtomicInteger calls = new AtomicInteger();
 		private final AtomicInteger failuresRemaining = new AtomicInteger();
 		private final AtomicBoolean redirectToPrivateTarget = new AtomicBoolean();
-		private final Map<String, String> pages = new HashMap<>();
+		private final Map<String, byte[]> bodies = new HashMap<>();
 		private final Map<String, String> redirects = new HashMap<>();
 		private final Map<String, Integer> statuses = new HashMap<>();
 		private final Map<String, String> contentTypes = new HashMap<>();
@@ -614,8 +793,9 @@ class ScanOrchestrationIntegrationTests {
 				ValidatedTarget target,
 				int status,
 				List<TransportHeader> headers) {
-			byte[] body = pages.getOrDefault(target.normalizedUri().getPath(), "<html>ok</html>")
-				.getBytes(StandardCharsets.UTF_8);
+			byte[] body = bodies.getOrDefault(
+					target.normalizedUri().getPath(),
+					"<html>ok</html>".getBytes(StandardCharsets.UTF_8));
 			return new HttpTransportResponse(
 					status,
 					status == 200 ? "OK" : "Found",
@@ -640,7 +820,7 @@ class ScanOrchestrationIntegrationTests {
 		}
 
 		void page(String path, String body) {
-			pages.put(path, body);
+			bodies.put(path, body.getBytes(StandardCharsets.UTF_8));
 			contentTypes.put(path, "text/html");
 		}
 
@@ -649,8 +829,18 @@ class ScanOrchestrationIntegrationTests {
 		}
 
 		void response(String path, int status, String contentType, String body) {
-			pages.put(path, body);
+			bodies.put(path, body.getBytes(StandardCharsets.UTF_8));
 			statuses.put(path, status);
+			contentTypes.put(path, contentType);
+		}
+
+		void sitemap(String path, String body) {
+			response(path, 200, "application/xml", body);
+		}
+
+		void sitemapBytes(String path, String contentType, byte[] body) {
+			bodies.put(path, body.clone());
+			statuses.put(path, 200);
 			contentTypes.put(path, contentType);
 		}
 
@@ -674,12 +864,13 @@ class ScanOrchestrationIntegrationTests {
 			calls.set(0);
 			failuresRemaining.set(0);
 			redirectToPrivateTarget.set(false);
-			pages.clear();
+			bodies.clear();
 			redirects.clear();
 			statuses.clear();
 			contentTypes.clear();
 			failingPaths.clear();
 			requestedPaths.clear();
+			response("/sitemap.xml", 404, "application/xml", "not found");
 		}
 	}
 }

@@ -54,6 +54,7 @@ public final class PinnedHttpTransport implements HttpTransport {
 
 	private static final long REDIRECT_BODY_LIMIT = 64 * 1024;
 	private static final long ROBOTS_BODY_LIMIT = 512 * 1024;
+	private static final long SITEMAP_BODY_LIMIT = 5 * 1024 * 1024;
 
 	private final Duration connectTimeout;
 	private final Duration requestTimeout;
@@ -128,9 +129,11 @@ public final class PinnedHttpTransport implements HttpTransport {
 		long startedNanos = System.nanoTime();
 		HttpClientContext context = HttpClientContext.create();
 		HttpGet request = new HttpGet(target.normalizedUri());
-		request.setHeader("Accept", purpose == FetchPurpose.ROBOTS
-				? "text/plain,text/*;q=0.9,*/*;q=0.1"
-				: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+		request.setHeader("Accept", switch (purpose) {
+			case ROBOTS -> "text/plain,text/*;q=0.9,*/*;q=0.1";
+			case SITEMAP -> "application/xml,text/xml,application/gzip,application/x-gzip;q=0.9,*/*;q=0.1";
+			case PAGE -> "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+		});
 		request.setHeader("Accept-Encoding", "identity");
 
 		try (CloseableHttpClient client = HttpClients.custom()
@@ -271,6 +274,9 @@ public final class PinnedHttpTransport implements HttpTransport {
 		}
 		if (purpose == FetchPurpose.ROBOTS) {
 			return Math.min(maxBodyBytes, ROBOTS_BODY_LIMIT);
+		}
+		if (purpose == FetchPurpose.SITEMAP) {
+			return Math.min(maxBodyBytes, SITEMAP_BODY_LIMIT);
 		}
 		Header contentType = response.getFirstHeader("Content-Type");
 		return contentType != null && isHtml(contentType.getValue()) ? maxBodyBytes : 0;

@@ -75,6 +75,13 @@ final class RobotsPolicyService {
 			return List.copyOf(observations);
 		}
 
+		List<String> sitemapUrls() {
+			return observations.stream()
+				.flatMap(observation -> observation.sitemapUrls().stream())
+				.distinct()
+				.toList();
+		}
+
 		List<PartialFetchEvidence> evidence() {
 			return List.copyOf(evidence);
 		}

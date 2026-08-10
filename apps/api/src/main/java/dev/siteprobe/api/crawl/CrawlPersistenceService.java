@@ -40,6 +40,34 @@ public class CrawlPersistenceService {
 			}
 		}
 
+		for (SitemapObservation observation : result.sitemapObservations()) {
+			jdbc.update("""
+					INSERT INTO sitemap_observation (
+					  id, scan_id, parent_observation_id, discovery_source,
+					  requested_url, final_url, http_observation_id, status,
+					  document_kind, nesting_depth, parse_valid, body_truncated,
+					  entry_count, error_code, observed_at, created_at
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					""", observation.observationId(), scanId.value(), observation.parentObservationId(),
+					observation.discoverySource().name(), observation.requestedUrl(), observation.finalUrl(),
+					observation.httpObservationId(), observation.status().name(),
+					observation.documentKind() == null ? null : observation.documentKind().name(),
+					observation.nestingDepth(), observation.parseValid(), observation.bodyTruncated(),
+					observation.entries().size(), observation.errorCode(),
+					Timestamp.from(observation.observedAt()), Timestamp.from(now));
+			for (int index = 0; index < observation.entries().size(); index++) {
+				SitemapObservation.SitemapEntryObservation entry = observation.entries().get(index);
+				jdbc.update("""
+						INSERT INTO sitemap_entry (
+						  sitemap_observation_id, entry_index, entry_type, location,
+						  last_modified, normalized_key, status, reason
+						) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+						""", observation.observationId(), index, entry.entryType().name(),
+					entry.location(), entry.lastModified(), entry.normalizedKey(),
+					entry.status().name(), entry.reason());
+			}
+		}
+
 		for (CrawlResult.CrawlUrl url : result.urls()) {
 			RobotsDecision robots = url.robotsDecision();
 			jdbc.update("""
@@ -47,8 +75,8 @@ public class CrawlPersistenceService {
 					  id, scan_id, requested_url, normalized_key, depth, source_type,
 					  discovered_from_page_id, status, page_id, reason,
 					  robots_observation_id, robots_allowed, robots_user_agent, robots_rule,
-					  created_at, updated_at
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					  sitemap_observation_id, created_at, updated_at
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					""", url.crawlUrlId(), scanId.value(), url.requestedUrl(), url.normalizedKey(),
 					url.depth(), url.sourceType().name(), url.discoveredFromPageId(), url.status().name(),
 					url.pageId(), url.reason(),
@@ -56,6 +84,7 @@ public class CrawlPersistenceService {
 					robots == null ? null : robots.allowed(),
 					robots == null ? null : robots.matchedUserAgent(),
 					robots == null ? null : robots.matchedDirective(),
+					url.sitemapObservationId(),
 					Timestamp.from(now), Timestamp.from(now));
 		}
 

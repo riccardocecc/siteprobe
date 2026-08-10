@@ -89,6 +89,22 @@ class PinnedHttpTransportTests {
 	}
 
 	@Test
+	void capturesXmlForSitemapFetches() throws Exception {
+		try (OneShotServer server = new OneShotServer(
+				200,
+				List.of("Content-Type: application/xml"),
+				"<urlset/>")) {
+			HttpTransportResponse response = transport(1024)
+				.execute(target(server.port()), FetchPurpose.SITEMAP);
+
+			assertThat(response.body()).isEqualTo("<urlset/>".getBytes(StandardCharsets.UTF_8));
+			assertThat(response.bodyTruncated()).isFalse();
+			assertThat(server.request().get(5, TimeUnit.SECONDS))
+				.contains("Accept: application/xml,text/xml,application/gzip");
+		}
+	}
+
+	@Test
 	void mapsResponseTimeoutsToAStableErrorCode() throws Exception {
 		try (OneShotServer server = new OneShotServer(
 				200,

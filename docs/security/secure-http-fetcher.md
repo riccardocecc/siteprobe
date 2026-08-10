@@ -18,9 +18,10 @@ that same exchange.
 - HTTPS uses the system trust store, TLS 1.2 or 1.3, and built-in plus client-side
   hostname verification.
 - Connect, response and socket timeouts are finite.
-- Response bodies are bounded. Redirect bodies use an additional 64 KiB cap and
-  robots bodies a 512 KiB cap. Non-HTML page responses retain headers and transfer
-  metadata without capturing the binary body.
+- Response bodies are bounded. Redirect bodies use an additional 64 KiB cap,
+  robots bodies a 512 KiB cap and sitemap responses a 5 MiB raw cap. Gzip sitemap
+  parsing applies a separate 10 MiB uncompressed limit. Non-HTML page responses
+  retain headers and transfer metadata without capturing the binary body.
 - The request asks for identity encoding. A server that ignores this still returns a
   bounded raw body and retains its Content-Encoding evidence.
 
@@ -37,7 +38,7 @@ approved address set are identical and still fresh.
 - Redirect loops and the configured redirect budget produce stable errors.
 - A rejected or failed later hop preserves observations from completed hops.
 - A caller-supplied crawl guard can reject a redirect target before its request;
-  the crawler uses it for host scope and robots decisions.
+  the crawler uses it for host scope, robots decisions and sitemap scope.
 
 ## Evidence and redaction
 

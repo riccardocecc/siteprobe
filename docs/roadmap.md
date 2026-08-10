@@ -14,9 +14,10 @@ The work packages are an implementation order, not separate product versions.
    discovery, conservative URL identities, fragment and redirect-final
    deduplication, host scope, page/depth/query budgets, persisted frontier/link
    graph, per-page static rules and partial completion. Robots enforcement,
-   matched-rule evidence, real skipped coverage and non-HTML body guards are also
-   implemented. Remaining: sitemap traversal, richer trap prevention, per-page
-   durable tasks and cross-page rules.
+   matched-rule evidence, real skipped coverage, non-HTML body guards and bounded
+   XML/gzip sitemap-index traversal with persisted entry decisions are also
+   implemented. Remaining: richer trap prevention, per-page durable tasks and
+   cross-page rules.
 5. Browser worker: isolated Playwright, DOM, network, console, storage and screenshot.
 6. Accessibility: axe adapter, manual review and deduplication.
 7. Lighthouse: pinned runs, raw artifacts and normalized audits.
