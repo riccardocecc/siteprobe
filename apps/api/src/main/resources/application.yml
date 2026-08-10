@@ -8,8 +8,21 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+  data:
+    redis:
+      repositories:
+        enabled: false
+
+server:
+  address: 0.0.0.0
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+  shutdown: graceful
 
 management:
+  health:
+    redis:
+      enabled: ${MANAGEMENT_HEALTH_REDIS_ENABLED:false}
   endpoints:
     web:
       exposure:
@@ -20,8 +33,11 @@ management:
         enabled: true
 
 siteprobe:
-  public-base-url: http://localhost:3000
+  public-base-url: ${SITEPROBE_PUBLIC_BASE_URL:http://localhost:3000}
   ruleset-version: 1.0.0
+  cors:
+    allowed-origins: ${SITEPROBE_CORS_ALLOWED_ORIGINS:http://localhost:3000}
+    max-age-seconds: 3600
   scan:
     max-pages-hard: 100
     max-depth-hard: 5

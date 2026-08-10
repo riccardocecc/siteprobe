@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: siteprobe-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    maxShutdownDelaySeconds: 60
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: site-probe
+          property: connectionString
+      - key: SITEPROBE_CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: SITEPROBE_ARTIFACT_SIGNING_SECRET
+        generateValue: true
+      - key: MANAGEMENT_HEALTH_REDIS_ENABLED
+        value: false

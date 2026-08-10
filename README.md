@@ -75,6 +75,15 @@ Cancel a non-terminal scan using the token returned only by the create response:
 Local-only service credentials are declared in infra/compose.yaml. Production secrets
 must come from the deployment environment.
 
+## Deploy the backend on Render
+
+The root `Dockerfile` and `render.yaml` deploy only the Spring Boot API; `apps/web`
+is excluded from the image. The Blueprint provisions the web service and PostgreSQL,
+or the same service can be configured manually in the Render dashboard.
+
+See [the Render deployment guide](docs/deployment/render.md) for the exact fields,
+environment variables, Vercel CORS setting and artifact-persistence trade-off.
+
 ## Engineering constraints
 
 - Target URL policy and redirect validation are implemented before any public fetch.

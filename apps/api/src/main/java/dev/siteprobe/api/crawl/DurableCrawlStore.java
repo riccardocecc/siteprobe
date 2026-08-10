@@ -205,7 +205,7 @@ public class DurableCrawlStore {
 		Existing existing = existing(scanId, key);
 		if (existing != null) {
 			if (link != null) {
-				insertEdge(scanId, sourcePageId, link, key, existing, edgeStatus(existing.status()), false);
+				insertEdge(scanId, sourcePageId, link, key, existing, edgeStatus(existing), false);
 			}
 			return new Discovery(existing.id(), existing.status(), false);
 		}
@@ -274,7 +274,7 @@ public class DurableCrawlStore {
 				Timestamp.from(now), Timestamp.from(now));
 		Existing created = new Existing(crawlUrlId, status, null, null, null, false);
 		if (link != null) {
-			insertEdge(scanId, sourcePageId, link, key, created, edgeStatus(status), false);
+			insertEdge(scanId, sourcePageId, link, key, created, edgeStatus(created), false);
 		}
 		boolean enqueued = status.equals("DISCOVERED");
 		if (enqueued) {
@@ -322,7 +322,7 @@ public class DurableCrawlStore {
 				CrawlContentTypes.mediaType(fetch.finalObservation()).orElse(null),
 				fetch.finalObservation().bodySha256(), canonicalUrl,
 				fetch.observations().size() - 1, Timestamp.from(now), Timestamp.from(now), crawlUrlId);
-		resolveLinks(crawlUrlId, "FETCHED");
+		resolveLinks(crawlUrlId);
 	}
 
 	@Transactional
@@ -343,14 +343,14 @@ public class DurableCrawlStore {
 				fetch == null ? null : fetch.finalObservation().bodySha256(),
 				fetch == null ? null : fetch.observations().size() - 1,
 				Timestamp.from(now), Timestamp.from(now), crawlUrlId);
-		resolveLinks(crawlUrlId, status.name());
+		resolveLinks(crawlUrlId);
 	}
 
 	@Transactional
 	public void markFailed(UUID crawlUrlId, String reason) {
 		jdbc.update("UPDATE crawl_url SET status = 'FAILED', reason = ?, updated_at = ? WHERE id = ?",
 				reason, Timestamp.from(Instant.now()), crawlUrlId);
-		resolveLinks(crawlUrlId, "FAILED");
+		resolveLinks(crawlUrlId);
 	}
 
 	@Transactional
@@ -527,7 +527,7 @@ public class DurableCrawlStore {
 				Timestamp.from(Instant.now()));
 	}
 
-	private void resolveLinks(UUID crawlUrlId, String crawlStatus) {
+	private void resolveLinks(UUID crawlUrlId) {
 		Existing target = jdbc.queryForObject("""
 				SELECT id, status, page_id, final_status_code, final_url, redirect_count > 0 AS redirected
 				FROM crawl_url WHERE id = ?
@@ -538,13 +538,7 @@ public class DurableCrawlStore {
 		if (target == null) {
 			return;
 		}
-		String status = edgeStatus(crawlStatus);
-		if (crawlStatus.equals("FETCHED") && target.statusCode() != null && target.statusCode() >= 400) {
-			status = "BROKEN";
-		}
-		else if (crawlStatus.equals("FETCHED") && target.redirected()) {
-			status = "REDIRECT";
-		}
+		String status = edgeStatus(target);
 		jdbc.update("""
 				UPDATE link_edge
 				SET resolved_page_id = ?, status = ?, target_status_code = ?, target_redirected = ?
@@ -561,6 +555,16 @@ public class DurableCrawlStore {
 			case "FAILED" -> "FAILED";
 			default -> crawlStatus;
 		};
+	}
+
+	private static String edgeStatus(Existing target) {
+		if (target.status().equals("FETCHED") && target.statusCode() != null && target.statusCode() >= 400) {
+			return "BROKEN";
+		}
+		if (target.status().equals("FETCHED") && target.redirected()) {
+			return "REDIRECT";
+		}
+		return edgeStatus(target.status());
 	}
 
 	private boolean inScope(URI target, State state) {

@@ -50,6 +50,37 @@ public class CrawlSiteAnalysisService {
 
 	private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() { };
 	private static final int EXTERNAL_SAMPLE_LIMIT = 10;
+	private static final Set<String> CROSS_PAGE_RULES = Set.of(
+			"crawl.page.orphan",
+			"crawl.page.no-inbound",
+			"crawl.page.depth-high",
+			"crawl.page.sitemap-only",
+			"crawl.page.crawl-only-not-sitemap",
+			"crawl.status.mixed-host-variants",
+			"crawl.redirect.chain-sitewide",
+			"crawl.redirect.loop-sitewide",
+			"crawl.canonical.cluster-conflict",
+			"crawl.canonical.cycle",
+			"crawl.duplicate.title",
+			"crawl.duplicate.description",
+			"crawl.duplicate.h1",
+			"crawl.duplicate.content",
+			"crawl.near-duplicate.content",
+			"crawl.template-error-cluster",
+			"crawl.pagination.loop",
+			"crawl.fragment.missing",
+			"crawl.linkgraph.isolated-cluster");
+	private static final Set<String> SITEMAP_COVERAGE_RULES = Set.of(
+			"crawl.page.orphan",
+			"crawl.page.sitemap-only",
+			"crawl.page.crawl-only-not-sitemap");
+	private static final Set<String> COVERAGE_LIMITING_STATUSES = Set.of(
+			"FAILED",
+			"SKIPPED_DEPTH",
+			"SKIPPED_BUDGET",
+			"SKIPPED_NOFOLLOW",
+			"SKIPPED_TRAP",
+			"SKIPPED_ROBOTS");
 
 	private final JdbcTemplate jdbc;
 	private final ObjectMapper objectMapper;
@@ -163,25 +194,66 @@ public class CrawlSiteAnalysisService {
 			.toList()));
 		values.put("seo.robots.invalid", observationStatus(
 				snapshot, "robots_observation", Set.of("INVALID", "UNREACHABLE")));
-		values.put("seo.sitemap.missing", sitemapMissing(snapshot));
-		values.put("seo.sitemap.invalid", observationStatus(
-				snapshot, "sitemap_observation", Set.of("INVALID")));
-		values.put("seo.sitemap.url-non-200", nodes(snapshot.nodes().stream()
-			.filter(node -> node.sourceType().equals("SITEMAP")
-					&& node.statusCode() != null && node.statusCode() != 200).toList()));
-		values.put("seo.sitemap.url-noindex", nodes(snapshot.nodes().stream()
-			.filter(node -> node.sourceType().equals("SITEMAP"))
-			.filter(node -> {
-				String robots = stringFact(node, "metaRobots");
-				return robots != null && robots.toLowerCase(Locale.ROOT).contains("noindex");
-			}).toList()));
-		values.put("seo.sitemap.url-redirect", nodes(snapshot.nodes().stream()
-			.filter(node -> node.sourceType().equals("SITEMAP") && node.redirectCount() > 0).toList()));
-		values.put("seo.sitemap.canonical-mismatch", nodes(snapshot.nodes().stream()
-			.filter(node -> node.sourceType().equals("SITEMAP") && !blank(node.canonicalUrl()))
-			.filter(node -> !node.canonicalUrl().equals(node.normalizedKey())
-					&& !node.canonicalUrl().equals(node.finalUrl())).toList()));
+		if (!snapshot.sitemapDiscoveryAttempted()) {
+			String detail = "Sitemap discovery was not performed for this scan profile.";
+			values.put("seo.sitemap.missing", Outcome.notApplicable(detail));
+			values.put("seo.sitemap.invalid", Outcome.notApplicable(detail));
+			values.put("seo.sitemap.url-non-200", Outcome.notApplicable(detail));
+			values.put("seo.sitemap.url-noindex", Outcome.notApplicable(detail));
+			values.put("seo.sitemap.url-redirect", Outcome.notApplicable(detail));
+			values.put("seo.sitemap.canonical-mismatch", Outcome.notApplicable(detail));
+		}
+		else {
+			values.put("seo.sitemap.missing", sitemapMissing(snapshot));
+			values.put("seo.sitemap.invalid", observationStatus(
+					snapshot, "sitemap_observation", Set.of("INVALID")));
+			if (!snapshot.sitemapAvailable()) {
+				String detail = "No available sitemap supplied URL facts for this rule.";
+				values.put("seo.sitemap.url-non-200", Outcome.notApplicable(detail));
+				values.put("seo.sitemap.url-noindex", Outcome.notApplicable(detail));
+				values.put("seo.sitemap.url-redirect", Outcome.notApplicable(detail));
+				values.put("seo.sitemap.canonical-mismatch", Outcome.notApplicable(detail));
+			}
+			else {
+				values.put("seo.sitemap.url-non-200", nodes(snapshot.nodes().stream()
+					.filter(node -> node.sourceType().equals("SITEMAP")
+							&& node.statusCode() != null && node.statusCode() != 200).toList()));
+				values.put("seo.sitemap.url-noindex", nodes(snapshot.nodes().stream()
+					.filter(node -> node.sourceType().equals("SITEMAP"))
+					.filter(node -> {
+						String robots = stringFact(node, "metaRobots");
+						return robots != null && robots.toLowerCase(Locale.ROOT).contains("noindex");
+					}).toList()));
+				values.put("seo.sitemap.url-redirect", nodes(snapshot.nodes().stream()
+					.filter(node -> node.sourceType().equals("SITEMAP") && node.redirectCount() > 0).toList()));
+				values.put("seo.sitemap.canonical-mismatch", nodes(snapshot.nodes().stream()
+					.filter(node -> node.sourceType().equals("SITEMAP") && !blank(node.canonicalUrl()))
+					.filter(node -> !node.canonicalUrl().equals(node.normalizedKey())
+							&& !node.canonicalUrl().equals(node.finalUrl())).toList()));
+			}
+		}
+		applyCoverage(values, snapshot);
 		return Map.copyOf(values);
+	}
+
+	private void applyCoverage(Map<String, Outcome> values, Snapshot snapshot) {
+		long crawledPages = snapshot.nodes().stream().filter(node -> node.pageId() != null).count();
+		boolean crossPageCoverageSufficient = !snapshot.coverageLimited()
+				&& (crawledPages >= 2 || snapshot.sitemapAvailable());
+		for (String ruleId : CROSS_PAGE_RULES) {
+			Outcome outcome = values.get(ruleId);
+			if (outcome == null || outcome.issue() || outcome.classification() != null) {
+				continue;
+			}
+			if (!crossPageCoverageSufficient) {
+				values.put(ruleId, Outcome.notApplicable(
+						"Cross-page coverage was insufficient to conclude that this check passed."));
+			}
+			else if (SITEMAP_COVERAGE_RULES.contains(ruleId) && !snapshot.sitemapAvailable()) {
+				values.put(ruleId, Outcome.notApplicable(
+						"No available sitemap supplied the facts required by this check."));
+			}
+		}
 	}
 
 	private void sampleExternalLinks(ScanId scanId) {
@@ -267,10 +339,26 @@ public class CrawlSiteAnalysisService {
 				    SELECT id FROM sitemap_observation WHERE scan_id = ?
 				  )
 				""", String.class, scanId.value()));
+		Integer sitemapObservationCount = jdbc.queryForObject(
+				"SELECT COUNT(*) FROM sitemap_observation WHERE scan_id = ?",
+				Integer.class, scanId.value());
+		Integer availableSitemaps = jdbc.queryForObject("""
+				SELECT COUNT(*) FROM sitemap_observation
+				WHERE scan_id = ? AND status = 'AVAILABLE'
+				""", Integer.class, scanId.value());
+		Boolean stateIncomplete = jdbc.queryForObject("""
+				SELECT robots_incomplete OR sitemap_incomplete OR duplicate_expansion_stopped
+				FROM crawl_scan_state WHERE scan_id = ?
+				""", Boolean.class, scanId.value());
+		boolean coverageLimited = Boolean.TRUE.equals(stateIncomplete) || nodes.stream()
+			.anyMatch(node -> COVERAGE_LIMITING_STATUSES.contains(node.status()));
 		UUID seedPageId = nodes.stream().filter(node -> node.sourceType().equals("SEED"))
 			.map(Node::pageId).filter(java.util.Objects::nonNull).findFirst().orElse(null);
 		return new Snapshot(scanId.value(), seedUrl == null ? "" : seedUrl,
-				seedPageId, nodes, edges, sitemapKeys);
+				seedPageId, nodes, edges, sitemapKeys,
+				sitemapObservationCount != null && sitemapObservationCount > 0,
+				availableSitemaps != null && availableSitemaps > 0,
+				coverageLimited);
 	}
 
 	private Outcome status(Snapshot snapshot, String status) {
@@ -292,6 +380,7 @@ public class CrawlSiteAnalysisService {
 		List<Edge> matches = snapshot.edges().stream().filter(predicate).toList();
 		return new Outcome(!matches.isEmpty(), null,
 				matches.size() + " link edge(s) matched.",
+				matches.size(),
 				matches.stream().map(Edge::targetUrl).map(CrawlSiteAnalysisService::redactUrl)
 					.distinct().limit(10).toList());
 	}
@@ -299,6 +388,7 @@ public class CrawlSiteAnalysisService {
 	private Outcome nodes(List<Node> nodes) {
 		return new Outcome(!nodes.isEmpty(), null,
 				nodes.size() + " crawl URL(s) matched.",
+				nodes.size(),
 				nodes.stream().map(Node::requestedUrl).map(CrawlSiteAnalysisService::redactUrl)
 					.distinct().limit(10).toList());
 	}
@@ -309,6 +399,7 @@ public class CrawlSiteAnalysisService {
 			.filter(java.util.Objects::nonNull).collect(Collectors.toSet());
 		return new Outcome(origins.size() > 1, null,
 				origins.size() + " fetched origin variant(s) were observed.",
+				origins.size(),
 				origins.stream().sorted().limit(10).toList());
 	}
 
@@ -324,7 +415,8 @@ public class CrawlSiteAnalysisService {
 		List<String> examples = values.stream().map(CrawlSiteAnalysisService::redactUrl)
 			.distinct().limit(10).toList();
 		return new Outcome(!values.isEmpty(), null,
-				values.size() + " invalid or unreachable observation(s) matched.", examples);
+				values.size() + " invalid or unreachable observation(s) matched.",
+				values.size(), examples);
 	}
 
 	private Outcome sitemapMissing(Snapshot snapshot) {
@@ -335,7 +427,7 @@ public class CrawlSiteAnalysisService {
 		boolean missing = available == null || available == 0;
 		return new Outcome(missing, null,
 				missing ? "No available sitemap was discovered." : available + " sitemap document(s) were available.",
-				List.of());
+				missing ? 1 : 0, List.of());
 	}
 
 	private Outcome canonicalConflict(Snapshot snapshot) {
@@ -350,11 +442,12 @@ public class CrawlSiteAnalysisService {
 			urlsByContent.computeIfAbsent(node.contentSha256(), ignored -> new ArrayList<>())
 				.add(redactUrl(node.requestedUrl()));
 		}
-		List<String> examples = targetsByContent.entrySet().stream()
+		List<String> matches = targetsByContent.entrySet().stream()
 			.filter(entry -> entry.getValue().size() > 1)
-			.flatMap(entry -> urlsByContent.get(entry.getKey()).stream()).distinct().limit(10).toList();
-		return new Outcome(!examples.isEmpty(), null,
-				examples.size() + " URL example(s) belong to conflicting canonical clusters.", examples);
+			.flatMap(entry -> urlsByContent.get(entry.getKey()).stream()).distinct().toList();
+		return new Outcome(!matches.isEmpty(), null,
+				matches.size() + " URL example(s) belong to conflicting canonical clusters.",
+				matches.size(), matches.stream().limit(10).toList());
 	}
 
 	private Outcome canonicalCycle(Snapshot snapshot) {
@@ -365,6 +458,7 @@ public class CrawlSiteAnalysisService {
 		Set<String> cyclic = cyclicStrings(graph);
 		return new Outcome(!cyclic.isEmpty(), null,
 				cyclic.size() + " canonical URL(s) participate in a cycle.",
+				cyclic.size(),
 				cyclic.stream().map(CrawlSiteAnalysisService::redactUrl).limit(10).toList());
 	}
 
@@ -373,11 +467,12 @@ public class CrawlSiteAnalysisService {
 			.filter(node -> node.pageId() != null)
 			.filter(node -> !blank(value.apply(node)))
 			.collect(Collectors.groupingBy(value));
-		List<String> examples = groups.values().stream().filter(group -> group.size() > 1)
+		List<String> matches = groups.values().stream().filter(group -> group.size() > 1)
 			.flatMap(Collection::stream).map(Node::requestedUrl).map(CrawlSiteAnalysisService::redactUrl)
-			.distinct().limit(10).toList();
-		return new Outcome(!examples.isEmpty(), null,
-				examples.size() + " URL example(s) belong to duplicate clusters.", examples);
+			.distinct().toList();
+		return new Outcome(!matches.isEmpty(), null,
+				matches.size() + " URL example(s) belong to duplicate clusters.",
+				matches.size(), matches.stream().limit(10).toList());
 	}
 
 	private Outcome nearDuplicate(Snapshot snapshot) {
@@ -399,6 +494,7 @@ public class CrawlSiteAnalysisService {
 		}
 		return new Outcome(!matches.isEmpty(), null,
 				matches.size() + " near-duplicate URL example(s) were found.",
+				matches.size(),
 				matches.stream().limit(10).toList());
 	}
 
@@ -408,36 +504,55 @@ public class CrawlSiteAnalysisService {
 				WHERE scan_id = ? AND page_id IS NOT NULL
 				  AND classification NOT IN ('PASSED', 'NOT_APPLICABLE')
 				GROUP BY rule_id HAVING COUNT(DISTINCT page_id) >= 3
-				ORDER BY rule_id LIMIT 10
+				ORDER BY rule_id
 				""", String.class, snapshot.scanId());
 		return new Outcome(!rules.isEmpty(), null,
-				rules.size() + " repeated page rule cluster(s) were found.", rules);
+				rules.size() + " repeated page rule cluster(s) were found.",
+				rules.size(), rules.stream().limit(10).toList());
 	}
 
 	private Outcome paginationLoop(Snapshot snapshot) {
-		Map<UUID, Set<UUID>> graph = new HashMap<>();
+		Map<UUID, Set<UUID>> nextGraph = new HashMap<>();
+		Map<UUID, Set<UUID>> previousGraph = new HashMap<>();
 		for (Edge edge : snapshot.edges()) {
-			String rel = edge.rel().toLowerCase(Locale.ROOT);
-			if (edge.resolvedPageId() != null && (rel.contains("next") || rel.contains("prev"))) {
-				graph.computeIfAbsent(edge.sourcePageId(), ignored -> new HashSet<>()).add(edge.resolvedPageId());
+			if (edge.resolvedPageId() == null) {
+				continue;
+			}
+			if (hasRel(edge, "next")) {
+				nextGraph.computeIfAbsent(edge.sourcePageId(), ignored -> new HashSet<>())
+					.add(edge.resolvedPageId());
+			}
+			if (hasRel(edge, "prev")) {
+				previousGraph.computeIfAbsent(edge.sourcePageId(), ignored -> new HashSet<>())
+					.add(edge.resolvedPageId());
 			}
 		}
-		boolean cycle = hasUuidCycle(graph);
+		boolean cycle = hasUuidCycle(nextGraph) || hasUuidCycle(previousGraph);
 		return new Outcome(cycle, null, cycle
-				? "The pagination subgraph contains a cycle."
-				: "No pagination cycle was found.", List.of());
+				? "A same-direction pagination chain contains a cycle."
+				: "No same-direction pagination cycle was found.", cycle ? 1 : 0, List.of());
+	}
+
+	private static boolean hasRel(Edge edge, String expected) {
+		for (String token : edge.rel().toLowerCase(Locale.ROOT).split("\\s+")) {
+			if (token.equals(expected)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private Outcome missingFragments(Snapshot snapshot) {
 		Map<UUID, Node> byPage = snapshot.nodes().stream().filter(node -> node.pageId() != null)
 			.collect(Collectors.toMap(Node::pageId, Function.identity(), (left, right) -> left));
-		List<String> examples = snapshot.edges().stream()
+		List<String> matches = snapshot.edges().stream()
 			.filter(edge -> edge.resolvedPageId() != null && edge.targetFragmentHash() != null)
 			.filter(edge -> !stringListFact(byPage.get(edge.resolvedPageId()), "fragmentHashes")
 					.contains(edge.targetFragmentHash()))
-			.map(Edge::targetUrl).map(CrawlSiteAnalysisService::redactUrl).distinct().limit(10).toList();
-		return new Outcome(!examples.isEmpty(), null,
-				examples.size() + " missing-fragment URL example(s) were found.", examples);
+			.map(Edge::targetUrl).map(CrawlSiteAnalysisService::redactUrl).distinct().toList();
+		return new Outcome(!matches.isEmpty(), null,
+				matches.size() + " missing-fragment URL example(s) were found.",
+				matches.size(), matches.stream().limit(10).toList());
 	}
 
 	private Outcome isolatedCluster(Snapshot snapshot) {
@@ -467,6 +582,7 @@ public class CrawlSiteAnalysisService {
 			.collect(Collectors.toMap(Node::pageId, Node::requestedUrl, (left, right) -> left));
 		return new Outcome(!isolated.isEmpty(), null,
 				isolated.size() + " page(s) belong to isolated clusters.",
+				isolated.size(),
 				isolated.stream().map(urls::get).map(CrawlSiteAnalysisService::redactUrl)
 					.limit(10).toList());
 	}
@@ -484,7 +600,7 @@ public class CrawlSiteAnalysisService {
 				|| classification == Classification.NOT_APPLICABLE
 				? Severity.INFO : descriptor.defaultSeverity();
 		Map<String, Object> data = Map.of(
-				"affectedCount", outcome.examples().size(),
+				"affectedCount", outcome.affectedCount(),
 				"examples", outcome.examples(),
 				"scope", "SITE");
 		Evidence evidence = new Evidence(
@@ -513,6 +629,7 @@ public class CrawlSiteAnalysisService {
 	private void persistFact(ScanId scanId, String key, Outcome outcome, Instant observedAt) {
 		Map<String, Object> value = Map.of(
 				"matched", outcome.issue(),
+				"affectedCount", outcome.affectedCount(),
 				"classification", outcome.classification() == null ? "" : outcome.classification().name(),
 				"detail", outcome.detail(),
 				"examples", outcome.examples());
@@ -658,6 +775,7 @@ public class CrawlSiteAnalysisService {
 			boolean issue,
 			Classification classification,
 			String detail,
+			long affectedCount,
 			List<String> examples) {
 
 		private Outcome {
@@ -665,7 +783,7 @@ public class CrawlSiteAnalysisService {
 		}
 
 		private static Outcome notApplicable(String detail) {
-			return new Outcome(false, Classification.NOT_APPLICABLE, detail, List.of());
+			return new Outcome(false, Classification.NOT_APPLICABLE, detail, 0, List.of());
 		}
 	}
 
@@ -708,6 +826,9 @@ public class CrawlSiteAnalysisService {
 			UUID seedPageId,
 			List<Node> nodes,
 			List<Edge> edges,
-			Set<String> sitemapKeys) {
+			Set<String> sitemapKeys,
+			boolean sitemapDiscoveryAttempted,
+			boolean sitemapAvailable,
+			boolean coverageLimited) {
 	}
 }
