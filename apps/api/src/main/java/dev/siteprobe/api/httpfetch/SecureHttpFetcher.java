@@ -41,6 +41,18 @@ public final class SecureHttpFetcher {
 	}
 
 	public SecureFetchResult fetch(ScanId scanId, String rawUrl) {
+		return fetch(scanId, rawUrl, FetchPurpose.PAGE, FetchTargetGuard.ALLOW_ALL);
+	}
+
+	public SecureFetchResult fetch(ScanId scanId, String rawUrl, FetchPurpose purpose) {
+		return fetch(scanId, rawUrl, purpose, FetchTargetGuard.ALLOW_ALL);
+	}
+
+	public SecureFetchResult fetch(
+			ScanId scanId,
+			String rawUrl,
+			FetchPurpose purpose,
+			FetchTargetGuard guard) {
 		ValidatedTarget currentTarget = targetUrlPolicy.validate(rawUrl);
 		List<HttpExchangeObservation> observations = new ArrayList<>();
 		List<TlsObservation> tlsObservations = new ArrayList<>();
@@ -49,6 +61,17 @@ public final class SecureHttpFetcher {
 
 		while (true) {
 			checkCancellation(observations, tlsObservations);
+			try {
+				guard.check(currentTarget);
+			}
+			catch (FetchTargetRejectedException exception) {
+				throw new SecureFetchException(
+						SecureFetchErrorCode.CRAWL_POLICY_REJECTED,
+						exception.getMessage(),
+						observations,
+						tlsObservations,
+						exception);
+			}
 			String fingerprint = currentTarget.normalizedUri().toString();
 			if (!visited.add(fingerprint)) {
 				throw new SecureFetchException(
@@ -60,7 +83,7 @@ public final class SecureHttpFetcher {
 
 			HttpTransportResponse response;
 			try {
-				response = httpTransport.execute(currentTarget);
+				response = httpTransport.execute(currentTarget, purpose);
 			}
 			catch (HttpTransportException exception) {
 				throw new SecureFetchException(

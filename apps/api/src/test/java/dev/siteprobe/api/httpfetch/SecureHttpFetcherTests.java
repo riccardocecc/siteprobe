@@ -211,6 +211,33 @@ class SecureHttpFetcherTests {
 					});
 	}
 
+	@Test
+	void appliesTheTargetGuardBeforeFollowingARedirect() {
+		QueueTransport transport = new QueueTransport(
+				response(302, List.of(new TransportHeader("Location", "/private")), ""));
+		SecureHttpFetcher fetcher = fetcher(
+				resolver(Map.of("example.com", List.of(PUBLIC_ADDRESS))),
+				transport,
+				10);
+
+		assertThatThrownBy(() -> fetcher.fetch(
+				SCAN_ID,
+				"https://example.com/public",
+				FetchPurpose.PAGE,
+				target -> {
+					if (target.normalizedUri().getPath().equals("/private")) {
+						throw new FetchTargetRejectedException(
+								"TEST_POLICY", target.normalizedUri(), "The target is not allowed.");
+					}
+				}))
+			.isInstanceOfSatisfying(SecureFetchException.class, error -> {
+				assertThat(error.code()).isEqualTo(SecureFetchErrorCode.CRAWL_POLICY_REJECTED);
+				assertThat(error.partialObservations()).hasSize(1);
+				assertThat(error.getCause()).isInstanceOf(FetchTargetRejectedException.class);
+			});
+		assertThat(transport.requestedUrls()).containsExactly("https://example.com/public");
+	}
+
 	private static SecureHttpFetcher fetcher(
 			DnsResolver resolver,
 			HttpTransport transport,

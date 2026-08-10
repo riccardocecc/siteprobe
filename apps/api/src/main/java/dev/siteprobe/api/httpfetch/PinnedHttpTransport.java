@@ -53,6 +53,7 @@ import dev.siteprobe.api.targetsecurity.ValidatedTarget;
 public final class PinnedHttpTransport implements HttpTransport {
 
 	private static final long REDIRECT_BODY_LIMIT = 64 * 1024;
+	private static final long ROBOTS_BODY_LIMIT = 512 * 1024;
 
 	private final Duration connectTimeout;
 	private final Duration requestTimeout;
@@ -104,6 +105,11 @@ public final class PinnedHttpTransport implements HttpTransport {
 
 	@Override
 	public HttpTransportResponse execute(ValidatedTarget target) {
+		return execute(target, FetchPurpose.PAGE);
+	}
+
+	@Override
+	public HttpTransportResponse execute(ValidatedTarget target, FetchPurpose purpose) {
 		PinnedDnsResolver dnsResolver = new PinnedDnsResolver(
 				target.asciiHost(),
 				target.resolvedAddresses());
@@ -122,7 +128,9 @@ public final class PinnedHttpTransport implements HttpTransport {
 		long startedNanos = System.nanoTime();
 		HttpClientContext context = HttpClientContext.create();
 		HttpGet request = new HttpGet(target.normalizedUri());
-		request.setHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+		request.setHeader("Accept", purpose == FetchPurpose.ROBOTS
+				? "text/plain,text/*;q=0.9,*/*;q=0.1"
+				: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
 		request.setHeader("Accept-Encoding", "identity");
 
 		try (CloseableHttpClient client = HttpClients.custom()
@@ -137,7 +145,7 @@ public final class PinnedHttpTransport implements HttpTransport {
 			ResponsePayload payload = client.execute(
 					request,
 					context,
-					response -> readResponse(response, context));
+					response -> readResponse(response, context, purpose));
 			verifyRemoteAddress(payload.remoteAddress(), target.resolvedAddresses());
 			verifyTlsSessionPresent(target, payload.tlsSession());
 			return new HttpTransportResponse(
@@ -219,11 +227,10 @@ public final class PinnedHttpTransport implements HttpTransport {
 
 	private ResponsePayload readResponse(
 			ClassicHttpResponse response,
-			HttpClientContext context) throws IOException {
+			HttpClientContext context,
+			FetchPurpose purpose) throws IOException {
 		int statusCode = response.getCode();
-		long bodyLimit = isRedirect(statusCode)
-				? Math.min(maxBodyBytes, REDIRECT_BODY_LIMIT)
-				: maxBodyBytes;
+		long bodyLimit = bodyLimit(response, statusCode, purpose);
 		BodyPayload body = readBounded(response.getEntity(), bodyLimit);
 		EndpointDetails endpointDetails = context.getEndpointDetails();
 		SocketAddress socketAddress = endpointDetails == null
@@ -253,6 +260,25 @@ public final class PinnedHttpTransport implements HttpTransport {
 				declaredLength,
 				remoteAddress,
 				tlsSession);
+	}
+
+	private long bodyLimit(
+			ClassicHttpResponse response,
+			int statusCode,
+			FetchPurpose purpose) {
+		if (isRedirect(statusCode)) {
+			return Math.min(maxBodyBytes, REDIRECT_BODY_LIMIT);
+		}
+		if (purpose == FetchPurpose.ROBOTS) {
+			return Math.min(maxBodyBytes, ROBOTS_BODY_LIMIT);
+		}
+		Header contentType = response.getFirstHeader("Content-Type");
+		return contentType != null && isHtml(contentType.getValue()) ? maxBodyBytes : 0;
+	}
+
+	private static boolean isHtml(String contentType) {
+		String value = contentType.split(";", 2)[0].strip().toLowerCase(java.util.Locale.ROOT);
+		return value.equals("text/html") || value.equals("application/xhtml+xml");
 	}
 
 	private static TransportTlsSession tlsSession(

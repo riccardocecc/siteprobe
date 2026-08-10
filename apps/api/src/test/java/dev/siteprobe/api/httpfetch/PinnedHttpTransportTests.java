@@ -32,7 +32,8 @@ class PinnedHttpTransportTests {
 
 	@Test
 	void connectsToThePinnedAddressWhilePreservingTheOriginalHost() throws Exception {
-		try (OneShotServer server = new OneShotServer(200, List.of(), "hello")) {
+		try (OneShotServer server = new OneShotServer(
+				200, List.of("Content-Type: text/html"), "hello")) {
 			PinnedHttpTransport transport = transport(1024);
 
 			HttpTransportResponse response = transport.execute(target(server.port()));
@@ -42,7 +43,8 @@ class PinnedHttpTransportTests {
 			assertThat(response.remoteAddress().isLoopbackAddress()).isTrue();
 			assertThat(response.tlsSession()).isEmpty();
 			assertThat(server.request().get(5, TimeUnit.SECONDS))
-				.contains("Host: pinned.test:" + server.port());
+				.contains("Host: pinned.test:" + server.port())
+				.contains("User-Agent: SiteProbe-Test/1.0");
 		}
 	}
 
@@ -62,12 +64,27 @@ class PinnedHttpTransportTests {
 
 	@Test
 	void truncatesBodiesAtTheConfiguredLimit() throws Exception {
-		try (OneShotServer server = new OneShotServer(200, List.of(), "abcdefghij")) {
+		try (OneShotServer server = new OneShotServer(
+				200, List.of("Content-Type: text/html"), "abcdefghij")) {
 			HttpTransportResponse response = transport(5).execute(target(server.port()));
 
 			assertThat(response.body()).isEqualTo("abcde".getBytes(StandardCharsets.UTF_8));
 			assertThat(response.bodyTruncated()).isTrue();
 			assertThat(response.declaredContentLength()).isEqualTo(10);
+		}
+	}
+
+	@Test
+	void capturesOnlyMetadataForNonHtmlPageResponses() throws Exception {
+		try (OneShotServer server = new OneShotServer(
+				200,
+				List.of("Content-Type: application/pdf"),
+				"binary-payload")) {
+			HttpTransportResponse response = transport(1024).execute(target(server.port()));
+
+			assertThat(response.body()).isEmpty();
+			assertThat(response.bodyTruncated()).isTrue();
+			assertThat(response.declaredContentLength()).isEqualTo(14);
 		}
 	}
 

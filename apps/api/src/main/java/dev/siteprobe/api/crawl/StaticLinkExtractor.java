@@ -23,7 +23,7 @@ final class StaticLinkExtractor {
 	private static final int MAX_REL_LENGTH = 512;
 
 	List<DiscoveredLink> extract(HttpExchangeObservation observation) {
-		if (!isHtml(observation)) {
+		if (!CrawlContentTypes.isHtml(observation)) {
 			return List.of();
 		}
 
@@ -66,13 +66,6 @@ final class StaticLinkExtractor {
 				sha256(anchor.text().strip()),
 				position,
 				!relTokens.contains("nofollow"));
-	}
-
-	private static boolean isHtml(HttpExchangeObservation observation) {
-		return observation.headers().stream()
-			.filter(header -> header.name().equalsIgnoreCase("Content-Type"))
-			.map(header -> header.value().toLowerCase(Locale.ROOT))
-			.anyMatch(value -> value.contains("text/html") || value.contains("application/xhtml+xml"));
 	}
 
 	private static String sha256(String value) {

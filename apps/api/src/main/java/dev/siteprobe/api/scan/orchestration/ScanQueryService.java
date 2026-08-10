@@ -42,12 +42,14 @@ public class ScanQueryService {
 				SELECT
 				  (SELECT COUNT(*) FROM crawl_url WHERE scan_id = ?) AS discovered_urls,
 				  (SELECT COUNT(*) FROM page WHERE scan_id = ? AND status = 'COMPLETED') AS crawled_pages,
+				  (SELECT COUNT(*) FROM crawl_url WHERE scan_id = ? AND status = 'SKIPPED_ROBOTS') AS skipped_by_robots,
 				  (SELECT COUNT(*) FROM crawl_url WHERE scan_id = ? AND status = 'FAILED') AS failed_pages
 				""", (resultSet, rowNumber) -> new Coverage(
 					resultSet.getInt("discovered_urls"),
 					resultSet.getInt("crawled_pages"),
+					resultSet.getInt("skipped_by_robots"),
 					resultSet.getInt("failed_pages")),
-				scanId.value(), scanId.value(), scanId.value());
+				scanId.value(), scanId.value(), scanId.value(), scanId.value());
 		return new ScanSnapshot(
 				scan.scanId(),
 				scan.status(),
@@ -58,7 +60,7 @@ public class ScanQueryService {
 				plannedTasks,
 				coverage.discoveredUrls(),
 				coverage.crawledPages(),
-				0,
+				coverage.skippedByRobots(),
 				coverage.failedPages() + (scan.status() == ScanStatus.FAILED ? 1 : 0),
 				message(scan),
 				scan.createdAt(),
@@ -86,6 +88,10 @@ public class ScanQueryService {
 		return value.length() <= 240 ? value : value.substring(0, 240);
 	}
 
-	private record Coverage(int discoveredUrls, int crawledPages, int failedPages) {
+	private record Coverage(
+			int discoveredUrls,
+			int crawledPages,
+			int skippedByRobots,
+			int failedPages) {
 	}
 }

@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -226,6 +227,179 @@ class ScanOrchestrationIntegrationTests {
 	}
 
 	@Test
+	void appliesRobotsRulesPersistsTheMatchedDirectiveAndReportsCoverage() throws Exception {
+		transport.robots("""
+				Sitemap: https://example.com/sitemap.xml
+				User-agent: *
+				Disallow: /
+
+				User-agent: SiteProbeBot
+				Disallow: /private
+				Allow: /private/public
+				""");
+		transport.page("/", """
+				<html><body>
+				<a href='/allowed'>Allowed</a>
+				<a href='/private'>Private</a>
+				<a href='/private/public'>Public exception</a>
+				</body></html>
+				""");
+		transport.page("/allowed", "<html><body>Allowed</body></html>");
+		transport.page("/private/public", "<html><body>Public</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", robotsConfig(4, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(count("page")).isEqualTo(3);
+		assertThat(count("finding")).isEqualTo(81);
+		assertThat(count("robots_observation")).isEqualTo(1);
+		assertThat(count("robots_sitemap_directive")).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM crawl_url WHERE status = 'SKIPPED_ROBOTS'",
+				Integer.class)).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT robots_rule
+				FROM crawl_url
+				WHERE normalized_key = 'https://example.com/private'
+				""", String.class)).isEqualTo("Disallow: /private");
+		assertThat(transport.requestedPaths())
+			.containsExactly("/", "/robots.txt", "/allowed", "/private/public")
+			.doesNotContain("/private");
+
+		mockMvc.perform(get("/api/v1/scans/{scanId}", accepted.scanId().value()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.coverage.discoveredUrls").value(4))
+			.andExpect(jsonPath("$.coverage.crawledPages").value(3))
+			.andExpect(jsonPath("$.coverage.skippedByRobots").value(1));
+	}
+
+	@Test
+	void analyzesADisallowedSeedWithANote() {
+		transport.robots("User-agent: *\nDisallow: /");
+		transport.page("/", "<html><body>Seed</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", robotsConfig(1, 0));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(count("page")).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT robots_allowed FROM crawl_url WHERE source_type = 'SEED'",
+				Boolean.class)).isFalse();
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT reason FROM crawl_url WHERE source_type = 'SEED'",
+				String.class)).contains("analyzed despite").contains("Disallow: /");
+	}
+
+	@Test
+	void marksPartialAndFailsClosedWhenRobotsIsUnavailable() throws Exception {
+		transport.response("/robots.txt", 503, "text/plain", "unavailable");
+		transport.page("/", "<html><body><a href='/child'>Child</a></body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", robotsConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("PARTIAL");
+		assertThat(count("page")).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM robots_observation", String.class)).isEqualTo("UNREACHABLE");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM crawl_url WHERE normalized_key = 'https://example.com/child'",
+				String.class)).isEqualTo("SKIPPED_ROBOTS");
+		assertThat(transport.requestedPaths()).containsExactly("/", "/robots.txt");
+
+		mockMvc.perform(get("/api/v1/scans/{scanId}", accepted.scanId().value()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.status").value("PARTIAL"))
+			.andExpect(jsonPath("$.coverage.skippedByRobots").value(1));
+	}
+
+	@Test
+	void treatsARobots4xxAsUnavailableAndAllowsTheCrawl() {
+		transport.response("/robots.txt", 404, "text/plain", "not found");
+		transport.page("/", "<html><body><a href='/child'>Child</a></body></html>");
+		transport.page("/child", "<html><body>Child</body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", robotsConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(count("page")).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM robots_observation", String.class)).isEqualTo("UNAVAILABLE");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT robots_allowed FROM crawl_url WHERE normalized_key = 'https://example.com/child'",
+				Boolean.class)).isTrue();
+	}
+
+	@Test
+	void usesParseableRulesAndMarksPartialForAnInvalidRobotsContentType() {
+		transport.response(
+				"/robots.txt", 200, "text/html", "User-agent: *\nDisallow: /private");
+		transport.page("/", "<html><body><a href='/private'>Private</a></body></html>");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", robotsConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("PARTIAL");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM robots_observation", String.class)).isEqualTo("INVALID");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT error_code FROM robots_observation", String.class))
+			.isEqualTo("ROBOTS_CONTENT_TYPE_INVALID");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM crawl_url WHERE normalized_key = 'https://example.com/private'",
+				String.class)).isEqualTo("SKIPPED_ROBOTS");
+	}
+
+	@Test
+	void blocksARedirectTargetDisallowedByRobotsBeforeFetchingIt() {
+		transport.robots("User-agent: SiteProbeBot\nDisallow: /private");
+		transport.page("/", "<html><body><a href='/go'>Go</a></body></html>");
+		transport.redirect("/go", "https://example.com/private");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", robotsConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM crawl_url WHERE normalized_key = 'https://example.com/go'",
+				String.class)).isEqualTo("SKIPPED_ROBOTS");
+		assertThat(transport.requestedPaths())
+			.containsExactly("/", "/robots.txt", "/go")
+			.doesNotContain("/private");
+	}
+
+	@Test
+	void keepsBinaryLinkEvidenceWithoutCreatingDomOrFindings() {
+		transport.page("/", "<html><body><a href='/manual.pdf'>Manual</a></body></html>");
+		transport.response("/manual.pdf", 200, "application/pdf", "binary-payload");
+		AcceptedScan accepted = submissionService.submit(
+				"https://example.com/", crawlConfig(2, 1));
+
+		assertThat(worker.runOnce()).isTrue();
+
+		assertThat(value("SELECT status FROM scan WHERE id = ?", accepted)).isEqualTo("COMPLETED");
+		assertThat(count("http_observation")).isEqualTo(2);
+		assertThat(count("page")).isEqualTo(1);
+		assertThat(count("dom_observation")).isEqualTo(1);
+		assertThat(count("finding")).isEqualTo(27);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM crawl_url WHERE normalized_key = 'https://example.com/manual.pdf'",
+				String.class)).isEqualTo("SKIPPED_CONTENT_TYPE");
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT status FROM link_edge WHERE normalized_target_key = 'https://example.com/manual.pdf'",
+				String.class)).isEqualTo("SKIPPED_CONTENT_TYPE");
+	}
+
+	@Test
 	void retriesTransientTransportFailureThenCompletes() {
 		transport.failNextRequest();
 		AcceptedScan accepted = submissionService.submit("https://example.com/", config());
@@ -336,7 +510,7 @@ class ScanOrchestrationIntegrationTests {
 				ScanProfile.QUICK,
 				1,
 				0,
-				true,
+				false,
 				false,
 				0,
 				0,
@@ -345,6 +519,19 @@ class ScanOrchestrationIntegrationTests {
 	}
 
 	private static ScanConfig crawlConfig(int maxPages, int maxDepth) {
+		return new ScanConfig(
+				ScanProfile.CUSTOM,
+				maxPages,
+				maxDepth,
+				false,
+				false,
+				0,
+				0,
+				"it-IT",
+				Viewport.DESKTOP);
+	}
+
+	private static ScanConfig robotsConfig(int maxPages, int maxDepth) {
 		return new ScanConfig(
 				ScanProfile.CUSTOM,
 				maxPages,
@@ -389,11 +576,15 @@ class ScanOrchestrationIntegrationTests {
 		private final AtomicBoolean redirectToPrivateTarget = new AtomicBoolean();
 		private final Map<String, String> pages = new HashMap<>();
 		private final Map<String, String> redirects = new HashMap<>();
+		private final Map<String, Integer> statuses = new HashMap<>();
+		private final Map<String, String> contentTypes = new HashMap<>();
 		private final Set<String> failingPaths = new HashSet<>();
+		private final List<String> requestedPaths = new ArrayList<>();
 
 		@Override
 		public HttpTransportResponse execute(ValidatedTarget target) {
 			calls.incrementAndGet();
+			requestedPaths.add(target.normalizedUri().getPath());
 			if (failuresRemaining.getAndUpdate(value -> Math.max(0, value - 1)) > 0) {
 				throw new HttpTransportException(
 						HttpTransportErrorCode.CONNECT_TIMEOUT,
@@ -411,7 +602,12 @@ class ScanOrchestrationIntegrationTests {
 						HttpTransportErrorCode.CONNECTION_FAILED,
 						"The test page could not be reached.");
 			}
-			return response(target, 200, List.of(new TransportHeader("Content-Type", "text/html")));
+			String path = target.normalizedUri().getPath();
+			return response(
+					target,
+					statuses.getOrDefault(path, 200),
+					List.of(new TransportHeader(
+							"Content-Type", contentTypes.getOrDefault(path, "text/html"))));
 		}
 
 		private HttpTransportResponse response(
@@ -445,6 +641,17 @@ class ScanOrchestrationIntegrationTests {
 
 		void page(String path, String body) {
 			pages.put(path, body);
+			contentTypes.put(path, "text/html");
+		}
+
+		void robots(String body) {
+			response("/robots.txt", 200, "text/plain", body);
+		}
+
+		void response(String path, int status, String contentType, String body) {
+			pages.put(path, body);
+			statuses.put(path, status);
+			contentTypes.put(path, contentType);
 		}
 
 		void redirect(String path, String target) {
@@ -459,13 +666,20 @@ class ScanOrchestrationIntegrationTests {
 			return calls.get();
 		}
 
+		List<String> requestedPaths() {
+			return List.copyOf(requestedPaths);
+		}
+
 		void reset() {
 			calls.set(0);
 			failuresRemaining.set(0);
 			redirectToPrivateTarget.set(false);
 			pages.clear();
 			redirects.clear();
+			statuses.clear();
+			contentTypes.clear();
 			failingPaths.clear();
+			requestedPaths.clear();
 		}
 	}
 }

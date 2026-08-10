@@ -81,7 +81,8 @@ public class ScanTaskExecutionService {
 		}
 		scan.markValidating(now);
 		return new CrawlPlan(
-				scan.requestedUrl(), scan.maxPages(), scan.maxDepth(), scan.includeSubdomains());
+				scan.requestedUrl(), scan.maxPages(), scan.maxDepth(),
+				scan.respectRobots(), scan.includeSubdomains());
 	}
 
 	@Transactional
@@ -119,7 +120,7 @@ public class ScanTaskExecutionService {
 		scan.markCompleted(
 				result.seedFetch().finalTarget().normalizedUri().toString(),
 				ScanSubmissionService.sha256(result.seedFetch().finalTarget().asciiHost()),
-				result.failedPages() > 0,
+				result.incomplete(),
 				now);
 		task.succeed(now);
 	}

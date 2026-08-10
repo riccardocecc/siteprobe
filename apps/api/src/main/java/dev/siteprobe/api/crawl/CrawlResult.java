@@ -12,20 +12,24 @@ public record CrawlResult(
 		List<CrawledPage> pages,
 		List<CrawlUrl> urls,
 		List<CrawlLink> links,
-		List<PartialFetchEvidence> partialEvidence) {
+		List<PartialFetchEvidence> partialEvidence,
+		List<RobotsObservation> robotsObservations,
+		boolean robotsIncomplete) {
 
 	public CrawlResult {
 		pages = List.copyOf(pages);
 		urls = List.copyOf(urls);
 		links = List.copyOf(links);
 		partialEvidence = List.copyOf(partialEvidence);
-		if (pages.isEmpty()) {
-			throw new IllegalArgumentException("A crawl result must contain the seed page.");
-		}
+		robotsObservations = List.copyOf(robotsObservations);
 	}
 
 	public int failedPages() {
 		return (int) urls.stream().filter(url -> url.status() == CrawlUrlStatus.FAILED).count();
+	}
+
+	public boolean incomplete() {
+		return failedPages() > 0 || robotsIncomplete;
 	}
 
 	public record CrawledPage(
@@ -47,7 +51,8 @@ public record CrawlResult(
 			UUID discoveredFromPageId,
 			CrawlUrlStatus status,
 			UUID pageId,
-			String reason) {
+			String reason,
+			RobotsDecision robotsDecision) {
 	}
 
 	public record CrawlLink(
@@ -86,7 +91,9 @@ public record CrawlResult(
 		SKIPPED_DEPTH,
 		SKIPPED_BUDGET,
 		SKIPPED_NOFOLLOW,
-		SKIPPED_TRAP
+		SKIPPED_TRAP,
+		SKIPPED_ROBOTS,
+		SKIPPED_CONTENT_TYPE
 	}
 
 	public enum CrawlLinkStatus {
@@ -97,6 +104,8 @@ public record CrawlResult(
 		SKIPPED_BUDGET,
 		SKIPPED_NOFOLLOW,
 		SKIPPED_TRAP,
+		SKIPPED_ROBOTS,
+		SKIPPED_CONTENT_TYPE,
 		INVALID
 	}
 }

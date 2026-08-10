@@ -21,15 +21,42 @@ public class CrawlPersistenceService {
 	@Transactional
 	public void persist(ScanId scanId, CrawlResult result) {
 		Instant now = Instant.now();
+		for (RobotsObservation observation : result.robotsObservations()) {
+			jdbc.update("""
+					INSERT INTO robots_observation (
+					  id, scan_id, origin, requested_url, final_url, http_observation_id,
+					  status, parse_valid, applied_user_agent, error_code, observed_at, created_at
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					""", observation.observationId(), scanId.value(), observation.origin(),
+					observation.requestedUrl(), observation.finalUrl(), observation.httpObservationId(),
+					observation.status().name(), observation.parseValid(), observation.appliedUserAgent(),
+					observation.errorCode(), Timestamp.from(observation.observedAt()), Timestamp.from(now));
+			for (int index = 0; index < observation.sitemapUrls().size(); index++) {
+				jdbc.update("""
+						INSERT INTO robots_sitemap_directive (
+						  robots_observation_id, directive_index, sitemap_url
+						) VALUES (?, ?, ?)
+						""", observation.observationId(), index, observation.sitemapUrls().get(index));
+			}
+		}
+
 		for (CrawlResult.CrawlUrl url : result.urls()) {
+			RobotsDecision robots = url.robotsDecision();
 			jdbc.update("""
 					INSERT INTO crawl_url (
 					  id, scan_id, requested_url, normalized_key, depth, source_type,
-					  discovered_from_page_id, status, page_id, reason, created_at, updated_at
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					  discovered_from_page_id, status, page_id, reason,
+					  robots_observation_id, robots_allowed, robots_user_agent, robots_rule,
+					  created_at, updated_at
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					""", url.crawlUrlId(), scanId.value(), url.requestedUrl(), url.normalizedKey(),
 					url.depth(), url.sourceType().name(), url.discoveredFromPageId(), url.status().name(),
-					url.pageId(), url.reason(), Timestamp.from(now), Timestamp.from(now));
+					url.pageId(), url.reason(),
+					robots == null ? null : robots.observationId(),
+					robots == null ? null : robots.allowed(),
+					robots == null ? null : robots.matchedUserAgent(),
+					robots == null ? null : robots.matchedDirective(),
+					Timestamp.from(now), Timestamp.from(now));
 		}
 
 		for (CrawlResult.CrawlLink link : result.links()) {

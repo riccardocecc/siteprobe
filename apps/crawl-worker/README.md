@@ -14,9 +14,13 @@ The current first crawler slice runs inside the durable seed task and provides:
 - exact normalized-key and redirect-final alias deduplication, plus a
   three-query-variants-per-path guard;
 - configurable page, depth and subdomain scope;
+- per-origin robots fetching with SiteProbeBot/`*` selection, matched-rule
+  evidence and fail-closed handling for unreachable policies;
+- metadata-only capture for non-HTML link targets, without DOM analysis;
 - persisted crawl frontier, skip reasons and link graph;
 - static analysis on every successfully crawled page;
 - PARTIAL completion when a child page fails.
 
-Robots, sitemap discovery, richer trap detection and decomposition into durable
-per-page tasks remain part of WP4.
+Sitemap discovery, richer trap detection and decomposition into durable per-page
+tasks remain part of WP4. Sitemap directives found in robots are already persisted
+for the next slice.

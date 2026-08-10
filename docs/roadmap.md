@@ -13,9 +13,10 @@ The work packages are an implementation order, not separate product versions.
 4. Crawler (in progress): the first vertical slice implements bounded BFS link
    discovery, conservative URL identities, fragment and redirect-final
    deduplication, host scope, page/depth/query budgets, persisted frontier/link
-   graph, per-page static rules and partial completion. Remaining: robots,
-   sitemaps, richer trap prevention,
-   per-page durable tasks and cross-page rules.
+   graph, per-page static rules and partial completion. Robots enforcement,
+   matched-rule evidence, real skipped coverage and non-HTML body guards are also
+   implemented. Remaining: sitemap traversal, richer trap prevention, per-page
+   durable tasks and cross-page rules.
 5. Browser worker: isolated Playwright, DOM, network, console, storage and screenshot.
 6. Accessibility: axe adapter, manual review and deduplication.
 7. Lighthouse: pinned runs, raw artifacts and normalized audits.

@@ -22,6 +22,8 @@ import dev.siteprobe.api.crawl.CrawlResult.CrawlUrlStatus;
 import dev.siteprobe.api.crawl.CrawlResult.CrawledPage;
 import dev.siteprobe.api.crawl.CrawlResult.PartialFetchEvidence;
 import dev.siteprobe.api.httpfetch.SecureFetchException;
+import dev.siteprobe.api.httpfetch.FetchPurpose;
+import dev.siteprobe.api.httpfetch.FetchTargetRejectedException;
 import dev.siteprobe.api.httpfetch.SecureFetchResult;
 import dev.siteprobe.api.httpfetch.SecureHttpFetcher;
 import dev.siteprobe.api.scan.domain.ScanId;
@@ -39,14 +41,17 @@ public class SiteCrawler {
 	private final SecureHttpFetcher fetcher;
 	private final TargetUrlPolicy targetPolicy;
 	private final StaticLinkExtractor linkExtractor;
+	private final RobotsPolicyService robotsPolicyService;
 
 	public SiteCrawler(
 			SecureHttpFetcher fetcher,
 			TargetUrlPolicy targetPolicy,
-			StaticLinkExtractor linkExtractor) {
+			StaticLinkExtractor linkExtractor,
+			RobotsPolicyService robotsPolicyService) {
 		this.fetcher = fetcher;
 		this.targetPolicy = targetPolicy;
 		this.linkExtractor = linkExtractor;
+		this.robotsPolicyService = robotsPolicyService;
 	}
 
 	public CrawlResult crawl(ScanId scanId, CrawlPlan plan, SecureFetchResult seedFetch) {
@@ -62,6 +67,7 @@ public class SiteCrawler {
 		List<CrawledPage> pages = new ArrayList<>();
 		List<PendingLink> pendingLinks = new ArrayList<>();
 		List<PartialFetchEvidence> partialEvidence = new ArrayList<>();
+		RobotsPolicyService.Session robots = robotsPolicyService.open(scanId, plan.respectRobots());
 
 		Candidate seed = new Candidate(
 				UUID.randomUUID(), seedIdentity.toString(), seedIdentity.toString(), 0,
@@ -78,8 +84,24 @@ public class SiteCrawler {
 				continue;
 			}
 			if (pages.size() >= plan.maxPages()
-					|| requestCount >= MAX_REQUESTS
-					|| capturedBytes >= MAX_CAPTURED_BYTES) {
+					|| requestCount + robots.requestCount() >= MAX_REQUESTS
+					|| capturedBytes + robots.capturedBytes() >= MAX_CAPTURED_BYTES) {
+				candidate.skip(CrawlUrlStatus.SKIPPED_BUDGET, "The crawl budget was reached.");
+				continue;
+			}
+
+			URI candidateUri = URI.create(candidate.requestedUrl);
+			RobotsDecision robotsDecision = candidate.sourceType == CrawlSourceType.SEED
+					? robots.decide(seedFetch.finalTarget().normalizedUri())
+					: robots.decide(candidateUri);
+			candidate.robotsDecision = robotsDecision;
+			if (candidate.sourceType != CrawlSourceType.SEED && !robotsDecision.allowed()) {
+				candidate.skip(CrawlUrlStatus.SKIPPED_ROBOTS, robotsReason(robotsDecision));
+				continue;
+			}
+			if (candidate.sourceType != CrawlSourceType.SEED
+					&& (requestCount + robots.requestCount() >= MAX_REQUESTS
+							|| capturedBytes + robots.capturedBytes() >= MAX_CAPTURED_BYTES)) {
 				candidate.skip(CrawlUrlStatus.SKIPPED_BUDGET, "The crawl budget was reached.");
 				continue;
 			}
@@ -88,14 +110,38 @@ public class SiteCrawler {
 			try {
 				fetchResult = candidate.sourceType == CrawlSourceType.SEED
 						? seedFetch
-						: fetcher.fetch(scanId, candidate.requestedUrl);
+						: fetcher.fetch(
+								scanId,
+								candidate.requestedUrl,
+								FetchPurpose.PAGE,
+								target -> {
+									if (!inScope(
+											target.asciiHost(), scopeHosts, plan.includeSubdomains())) {
+										throw new FetchTargetRejectedException(
+												"CRAWL_SCOPE",
+												target.normalizedUri(),
+												"The redirect target is outside the crawl scope.");
+									}
+									robots.check(target);
+								});
 			}
 			catch (RuntimeException exception) {
-				candidate.fail(failureCode(exception));
 				if (exception instanceof SecureFetchException fetchFailure
-						&& !fetchFailure.partialObservations().isEmpty()) {
-					partialEvidence.add(new PartialFetchEvidence(
-							fetchFailure.partialObservations(), fetchFailure.partialTlsObservations()));
+						&& fetchFailure.code() == dev.siteprobe.api.httpfetch.SecureFetchErrorCode.CRAWL_POLICY_REJECTED
+						&& fetchFailure.getCause() instanceof FetchTargetRejectedException rejection) {
+					if (rejection.reasonCode().equals("ROBOTS_DISALLOWED")) {
+						candidate.robotsDecision = robots.decide(rejection.targetUrl());
+						candidate.skip(CrawlUrlStatus.SKIPPED_ROBOTS, robotsReason(candidate.robotsDecision));
+					}
+					else {
+						candidate.skip(CrawlUrlStatus.SKIPPED_SCOPE, rejection.getMessage());
+					}
+					addPartialEvidence(fetchFailure, partialEvidence);
+					continue;
+				}
+				candidate.fail(failureCode(exception));
+				if (exception instanceof SecureFetchException fetchFailure) {
+					addPartialEvidence(fetchFailure, partialEvidence);
 				}
 				continue;
 			}
@@ -111,9 +157,23 @@ public class SiteCrawler {
 						fetchResult.observations(), fetchResult.tlsObservations()));
 				continue;
 			}
+			if (!CrawlContentTypes.isHtml(fetchResult.finalObservation())) {
+				String mediaType = CrawlContentTypes.mediaType(fetchResult.finalObservation())
+					.orElse("missing Content-Type");
+				candidate.skip(
+						CrawlUrlStatus.SKIPPED_CONTENT_TYPE,
+						"The response is not an HTML document (" + mediaType + ").");
+				partialEvidence.add(new PartialFetchEvidence(
+						fetchResult.observations(), fetchResult.tlsObservations()));
+				continue;
+			}
 
 			UUID pageId = UUID.randomUUID();
 			candidate.fetch(pageId);
+			if (!robotsDecision.allowed()) {
+				candidate.reason = "The seed was analyzed despite the applicable robots rule: "
+						+ robotsDecision.matchedDirective();
+			}
 			String finalKey = targetPolicy.normalizeForIdentity(
 					fetchResult.finalTarget().normalizedUri().toString()).toString();
 			Candidate duplicate = candidates.get(finalKey);
@@ -148,7 +208,25 @@ public class SiteCrawler {
 					link.normalizedTargetKey, candidates, fetchedAliases)))
 			.toList();
 		List<CrawlUrl> urls = candidates.values().stream().map(Candidate::result).toList();
-		return new CrawlResult(seedFetch, pages, urls, links, partialEvidence);
+		partialEvidence.addAll(robots.evidence());
+		return new CrawlResult(
+				seedFetch, pages, urls, links, partialEvidence,
+				robots.observations(), robots.incomplete() && plan.maxPages() > 1);
+	}
+
+	private static void addPartialEvidence(
+			SecureFetchException failure,
+			List<PartialFetchEvidence> evidence) {
+		if (!failure.partialObservations().isEmpty()) {
+			evidence.add(new PartialFetchEvidence(
+					failure.partialObservations(), failure.partialTlsObservations()));
+		}
+	}
+
+	private static String robotsReason(RobotsDecision decision) {
+		return decision.matchedDirective() == null
+				? "The URL is disallowed by robots.txt."
+				: "The URL is disallowed by robots.txt (" + decision.matchedDirective() + ").";
 	}
 
 	private void discover(
@@ -262,6 +340,8 @@ public class SiteCrawler {
 			case SKIPPED_BUDGET -> CrawlLinkStatus.SKIPPED_BUDGET;
 			case SKIPPED_NOFOLLOW -> CrawlLinkStatus.SKIPPED_NOFOLLOW;
 			case SKIPPED_TRAP -> CrawlLinkStatus.SKIPPED_TRAP;
+			case SKIPPED_ROBOTS -> CrawlLinkStatus.SKIPPED_ROBOTS;
+			case SKIPPED_CONTENT_TYPE -> CrawlLinkStatus.SKIPPED_CONTENT_TYPE;
 		};
 	}
 
@@ -276,6 +356,7 @@ public class SiteCrawler {
 		private CrawlUrlStatus status;
 		private UUID pageId;
 		private String reason;
+		private RobotsDecision robotsDecision;
 
 		private Candidate(
 				UUID id, String requestedUrl, String normalizedKey, int depth,
@@ -313,7 +394,7 @@ public class SiteCrawler {
 		private CrawlUrl result() {
 			return new CrawlUrl(
 					id, requestedUrl, normalizedKey, depth, sourceType,
-					discoveredFromPageId, status, pageId, reason);
+					discoveredFromPageId, status, pageId, reason, robotsDecision);
 		}
 	}
 

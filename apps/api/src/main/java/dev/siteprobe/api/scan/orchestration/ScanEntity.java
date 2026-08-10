@@ -249,4 +249,8 @@ public class ScanEntity {
 	boolean includeSubdomains() {
 		return Boolean.TRUE.equals(config.get("includeSubdomains"));
 	}
+
+	boolean respectRobots() {
+		return Boolean.TRUE.equals(config.get("respectRobots"));
+	}
 }

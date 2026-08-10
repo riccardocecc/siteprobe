@@ -4,6 +4,7 @@ public record CrawlPlan(
 		String requestedUrl,
 		int maxPages,
 		int maxDepth,
+		boolean respectRobots,
 		boolean includeSubdomains) {
 
 	public CrawlPlan {
